@@ -23,17 +23,26 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * A DNS endpoint on loopback for the Go core (libXray's SetDNS needs an ip:port) and Xray's DNS module.
- * With a Private DNS host set on the phone, every query goes to Android's own resolver on the physical
- * network, i.e. only to that host. Without it, queries go over DNS-over-TLS to 1.1.1.1 (1.0.0.1 as the
- * second address); only if both fail does the network's own resolver answer.
+ * A DNS endpoint on loopback.
+ *
+ * [viaTunnel] (Xray's DNS module, i.e. the phone's apps and routing): every query goes encrypted
+ * *through the tunnel*: DNS-over-TLS to the phone's Private DNS host when one is set (never to 1.1.1.1
+ * then), otherwise DNS-over-HTTPS to 1.1.1.1 / 1.0.0.1 (port 443: many servers block DoT's 853 to
+ * public resolvers). Nothing leaves the phone directly, so it works behind white lists, where only the
+ * tunnel's server is reachable.
+ *
+ * Direct (libXray's SetDNS: the server's own name before there is a tunnel, and latency probes): through
+ * the phone's real network, the only way there is. Private DNS when set, otherwise DoT to 1.1.1.1; when
+ * that is unreachable, the network's own DNS.
  */
-class LocalDns private constructor(private val context: Context, private val udp: DatagramSocket, private val tcp: ServerSocket) {
+class LocalDns private constructor(private val context: Context, private val viaTunnel: Boolean, private val udp: DatagramSocket, private val tcp: ServerSocket) {
     val endpoint: String get() = "127.0.0.1:${udp.localPort}"
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "wraith-dns").apply { isDaemon = true } }
     @Volatile private var closed = false
-    /** Open DoT connections, reused for a short while: (socket, when it was last used). */
-    private val idle = java.util.ArrayDeque<Pair<SSLSocket, Long>>()
+    /** Open DoT connections, reused for a short while: (socket, "ip|name", when it was last used). */
+    private val idle = java.util.ArrayDeque<Triple<SSLSocket, String, Long>>()
+    /** The Private DNS host's address for the tunnel: (name, address, valid until). */
+    @Volatile private var hostIp: Triple<String, InetAddress, Long>? = null
 
     private fun start(): LocalDns {
         pool.execute {
@@ -76,34 +85,103 @@ class LocalDns private constructor(private val context: Context, private val udp
 
     private fun answer(query: ByteArray): ByteArray? {
         if (query.size < 12) return null
-        val network = Networks.physical(context) ?: return failure(query)
-        if (!privateDns(network)) {
-            for (server in DOT_SERVERS) try { return dot(network, server, query) } catch (e: Exception) { Log.w(TAG, "DoT $server", e) }
-        }
-        return system(network, query)
+        val network = Networks.physical(context)
+        return if (viaTunnel) throughTunnel(network, query) else direct(network ?: return failure(query), query)
     }
 
-    /** A Private DNS host is set for this network («Частный DNS-сервер: имя хоста»). */
-    private fun privateDns(network: android.net.Network): Boolean {
-        if (Build.VERSION.SDK_INT < 28) return false
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
-        return !cm.getLinkProperties(network)?.privateDnsServerName.isNullOrEmpty()
+    /** Sockets that are not bound to a network belong to Wraith's own VPN, so they enter the tunnel. */
+    private fun throughTunnel(network: android.net.Network?, query: ByteArray): ByteArray {
+        val host = network?.let { privateHost(it) }
+        if (host != null) {
+            val ip = privateHostIp(network, host) ?: return failure(query)
+            return try { dot(null, ip, host, query) } catch (e: Exception) { Log.w(TAG, "DoT $host via tunnel", e); failure(query) }
+        }
+        // A kept-alive connection may have died with the previous tunnel: each address gets a second try.
+        for (server in DOT_SERVERS) repeat(2) { try { return doh(server, query) } catch (e: Exception) { Log.w(TAG, "DoH $server via tunnel", e) } }
+        return failure(query)
+    }
+
+    /** One query over DNS-over-HTTPS (RFC 8484); HttpURLConnection keeps the connection alive between queries. */
+    private fun doh(server: String, query: ByteArray): ByteArray {
+        val c = java.net.URL("https://$server/dns-query").openConnection() as HttpsURLConnection
+        try {
+            c.connectTimeout = 6000; c.readTimeout = 6000; c.useCaches = false; c.instanceFollowRedirects = false
+            c.requestMethod = "POST"; c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/dns-message"); c.setRequestProperty("Accept", "application/dns-message")
+            c.setFixedLengthStreamingMode(query.size)
+            c.outputStream.use { it.write(query) }
+            if (c.responseCode != 200) throw java.io.IOException("HTTP ${c.responseCode}")
+            return c.inputStream.use { it.readBytes() }.also { if (it.size < 12) throw java.io.IOException("short answer") }
+        } catch (e: Exception) { c.disconnect(); throw e }
+    }
+
+    private fun direct(network: android.net.Network, query: ByteArray): ByteArray {
+        if (privateHost(network) == null) {
+            for (server in DOT_SERVERS) try { return dot(network, InetAddress.getByName(server), DOT_NAME, query) } catch (e: Exception) { Log.w(TAG, "DoT $server", e) }
+        } else system(network, query)?.let { return it }
+        return plain(network, query) ?: failure(query)
+    }
+
+    /** The Private DNS host set for this network («Частный DNS-сервер: имя хоста»), or null. */
+    private fun privateHost(network: android.net.Network): String? {
+        if (Build.VERSION.SDK_INT < 28) return null
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
+        return cm.getLinkProperties(network)?.privateDnsServerName?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * The Private DNS host's own address. Its name can only be looked up outside the tunnel (to reach it
+     * through the tunnel its address is needed first): Android's resolver, else the network's DNS.
+     */
+    private fun privateHostIp(network: android.net.Network, host: String): InetAddress? {
+        hostIp?.let { (name, ip, until) -> if (name == host && SystemClock.elapsedRealtime() < until) return ip }
+        val ip = lookupA(network, host) ?: try { network.getAllByName(host).firstOrNull { it is java.net.Inet4Address } } catch (_: Exception) { null }
+        if (ip != null) hostIp = Triple(host, ip, SystemClock.elapsedRealtime() + 10 * 60_000L) else Log.w(TAG, "no address for $host")
+        return ip
+    }
+
+    /** An A record from the network's own DNS (plain DNS, only for the Private DNS host name). */
+    private fun lookupA(network: android.net.Network, host: String): InetAddress? {
+        val q = java.io.ByteArrayOutputStream()
+        val id = (System.nanoTime() and 0xffff).toInt()
+        q.write(id shr 8); q.write(id); q.write(1); q.write(0); q.write(0); q.write(1); repeat(6) { q.write(0) }
+        for (label in host.trimEnd('.').split('.')) { val b = label.toByteArray(); q.write(b.size); q.write(b) }
+        q.write(0); q.write(0); q.write(1); q.write(0); q.write(1)
+        val r = plain(network, q.toByteArray()) ?: return null
+        try {
+            fun u16(i: Int) = ((r[i].toInt() and 0xff) shl 8) or (r[i + 1].toInt() and 0xff)
+            if (u16(0) != id || r[3].toInt() and 0x0f != 0) return null
+            var p = 12
+            fun skipName() { while (true) { val n = r[p].toInt() and 0xff; if (n == 0) { p++; return }; if (n >= 0xc0) { p += 2; return }; p += n + 1 } }
+            repeat(u16(4)) { skipName(); p += 4 }
+            repeat(u16(6)) {
+                skipName(); val type = u16(p); val len = u16(p + 8); p += 10
+                if (type == 1 && len == 4) return InetAddress.getByAddress(r.copyOfRange(p, p + 4))
+                p += len
+            }
+        } catch (_: Exception) {}
+        return null
     }
 
     /** One query over DNS-over-TLS (RFC 7858), on a reused connection when one is fresh. */
-    private fun dot(network: android.net.Network, server: String, query: ByteArray): ByteArray {
+    private fun dot(network: android.net.Network?, ip: InetAddress, name: String, query: ByteArray): ByteArray {
+        val key = (if (network == null) "t|" else "d|") + ip.hostAddress + "|" + name
         while (true) {
             val now = SystemClock.elapsedRealtime()
             val reused = synchronized(idle) {
-                var c = idle.pollLast()
-                while (c != null && now - c.second > IDLE_MS) { try { c.first.close() } catch (_: Exception) {}; c = idle.pollLast() }
-                c?.first
+                val it = idle.iterator(); var found: SSLSocket? = null
+                while (it.hasNext()) {
+                    val c = it.next()
+                    if (now - c.third > IDLE_MS) { it.remove(); try { c.first.close() } catch (_: Exception) {} }
+                    else if (found == null && c.second == key) { it.remove(); found = c.first }
+                }
+                found
             }
-            val s = reused ?: openDot(network, server)
+            val s = reused ?: openDot(network, ip, name)
             try {
                 val out = DataOutputStream(s.outputStream); out.writeShort(query.size); out.write(query); out.flush()
                 val input = DataInputStream(s.inputStream); val answer = ByteArray(input.readUnsignedShort()); input.readFully(answer)
-                synchronized(idle) { if (!closed && idle.size < 4) idle.addLast(s to SystemClock.elapsedRealtime()) else s.close() }
+                synchronized(idle) { if (!closed && idle.size < 6) idle.addLast(Triple(s, key, SystemClock.elapsedRealtime())) else s.close() }
                 return answer
             } catch (e: java.io.IOException) {
                 try { s.close() } catch (_: Exception) {}
@@ -112,43 +190,46 @@ class LocalDns private constructor(private val context: Context, private val udp
         }
     }
 
-    private fun openDot(network: android.net.Network, server: String): SSLSocket {
-        val raw = network.socketFactory.createSocket()
+    private fun openDot(network: android.net.Network?, ip: InetAddress, name: String): SSLSocket {
+        val raw = network?.socketFactory?.createSocket() ?: Socket()
         try {
-            raw.connect(InetSocketAddress(InetAddress.getByName(server), 853), 5000)
-            val s = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, DOT_NAME, 853, true) as SSLSocket
-            s.soTimeout = 5000; s.startHandshake()
-            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(DOT_NAME, s.session)) { s.close(); throw javax.net.ssl.SSLPeerUnverifiedException(DOT_NAME) }
+            raw.connect(InetSocketAddress(ip, 853), 6000)
+            val s = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, name, 853, true) as SSLSocket
+            s.soTimeout = 6000; s.startHandshake()
+            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(name, s.session)) { s.close(); throw javax.net.ssl.SSLPeerUnverifiedException(name) }
             return s
         } catch (e: Exception) { try { raw.close() } catch (_: Exception) {}; throw e }
     }
 
-    /** Android's own resolver on the physical network (Private DNS when set, otherwise the network's DNS). */
-    private fun system(network: android.net.Network, query: ByteArray): ByteArray {
+    /** Android's own resolver on the physical network (Private DNS when set), Android 10+. */
+    private fun system(network: android.net.Network, query: ByteArray): ByteArray? {
+        if (Build.VERSION.SDK_INT < 29) return null
         return try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                val result = CompletableFuture<ByteArray>()
-                DnsResolver.getInstance().rawQuery(network, query, DnsResolver.FLAG_EMPTY, Runnable::run, CancellationSignal(), object : DnsResolver.Callback<ByteArray> {
-                    override fun onAnswer(answer: ByteArray, rcode: Int) { result.complete(answer) }
-                    override fun onError(error: DnsResolver.DnsException) { result.completeExceptionally(error) }
-                })
-                result.get(10, TimeUnit.SECONDS)
-            } else {
-                // Android 8 has no raw resolver API (and no Private DNS): the query goes to the network's own DNS.
-                val server = DnsChoice.read(context).firstOrNull() ?: return failure(query)
-                DatagramSocket().use { sock ->
-                    network.bindSocket(sock); sock.soTimeout = 5000
-                    sock.send(DatagramPacket(query, query.size, InetSocketAddress(InetAddress.getByName(server), 53)))
-                    val buf = ByteArray(65_535); val p = DatagramPacket(buf, buf.size); sock.receive(p)
-                    buf.copyOf(p.length)
-                }
+            val result = CompletableFuture<ByteArray>()
+            DnsResolver.getInstance().rawQuery(network, query, DnsResolver.FLAG_EMPTY, Runnable::run, CancellationSignal(), object : DnsResolver.Callback<ByteArray> {
+                override fun onAnswer(answer: ByteArray, rcode: Int) { result.complete(answer) }
+                override fun onError(error: DnsResolver.DnsException) { result.completeExceptionally(error) }
+            })
+            result.get(8, TimeUnit.SECONDS)
+        } catch (e: Exception) { Log.w(TAG, "system resolver", e); null }
+    }
+
+    /** Plain DNS to the network's own resolvers (the provider's), bound to the physical network. */
+    private fun plain(network: android.net.Network, query: ByteArray): ByteArray? {
+        for (server in DnsChoice.read(context)) try {
+            DatagramSocket().use { sock ->
+                network.bindSocket(sock); sock.soTimeout = 3000
+                sock.send(DatagramPacket(query, query.size, InetSocketAddress(InetAddress.getByName(server), 53)))
+                val buf = ByteArray(65_535); val p = DatagramPacket(buf, buf.size); sock.receive(p)
+                return buf.copyOf(p.length)
             }
-        } catch (e: Exception) { Log.w(TAG, "query", e); failure(query) }
+        } catch (e: Exception) { Log.w(TAG, "plain $server", e) }
+        return null
     }
 
     companion object {
         private const val TAG = "WraithDns"
-        /** Settings key the tunnel puts the endpoint under while building the core configuration. */
+        /** Settings key the tunnel puts the through-the-tunnel endpoint under while building the core configuration. */
         const val KEY = "_localDns"
         private val DOT_SERVERS = listOf("1.1.1.1", "1.0.0.1")
         private const val DOT_NAME = "cloudflare-dns.com"
@@ -157,11 +238,11 @@ class LocalDns private constructor(private val context: Context, private val udp
         private const val UDP_LIMIT = 1232
 
         /** UDP and TCP on the same loopback port, since the core dials the one endpoint for both. */
-        fun open(context: Context): LocalDns {
+        fun open(context: Context, viaTunnel: Boolean = false): LocalDns {
             val loopback = InetAddress.getByName("127.0.0.1")
             repeat(20) {
                 val udp = DatagramSocket(InetSocketAddress(loopback, 0))
-                try { return LocalDns(context.applicationContext, udp, ServerSocket(udp.localPort, 32, loopback)).start() }
+                try { return LocalDns(context.applicationContext, viaTunnel, udp, ServerSocket(udp.localPort, 32, loopback)).start() }
                 catch (_: java.io.IOException) { udp.close() }
             }
             throw java.io.IOException(L.t("Не удалось открыть локальный DNS.", "Could not open the local DNS."))

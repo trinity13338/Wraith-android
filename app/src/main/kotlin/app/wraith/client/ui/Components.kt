@@ -57,6 +57,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -212,12 +213,17 @@ fun Backdrop(photo: ImageBitmap?, blur: Float, dim: Float, state: Int) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to Color.Black.copy(alpha = 0.15f + dim * 0.35f), 0.42f to Color.Black.copy(alpha = 0.1f + dim * 0.45f), 1f to c.bg.copy(alpha = 0.82f + dim * 0.16f))))
         } else {
-            val t = rememberInfiniteTransition(label = "aurora")
-            val phase by t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(26000, easing = LinearEasing)), label = "p")
+            // The aurora drifts over 26 s: 15 redraws a second are plenty, and it sits on its own layer, so
+            // it never makes the rest of the screen redraw (60 full-screen gradients a second made the app lag).
+            var phase by remember { mutableFloatStateOf(0f) }
+            LaunchedEffect(Unit) {
+                val start = android.os.SystemClock.uptimeMillis()
+                while (true) { phase = ((android.os.SystemClock.uptimeMillis() - start) % 26_000L) / 26_000f * (2 * PI).toFloat(); kotlinx.coroutines.delay(66) }
+            }
             val energy by animateFloatAsState(when (state) { Tunnel.CONNECTED -> 1.25f; Tunnel.CONNECTING -> 1f; else -> 0.8f }, tween(1200), label = "e")
             val second = androidx.compose.ui.graphics.lerp(c.accent, Color(0xFF6C7BFF), 0.55f)
             val third = androidx.compose.ui.graphics.lerp(c.accent, Color(0xFF3FE0C5), 0.5f)
-            Canvas(Modifier.fillMaxSize()) {
+            Canvas(Modifier.fillMaxSize().graphicsLayer()) {
                 val w = size.width; val h = size.height
                 fun blob(color: Color, cx: Float, cy: Float, r: Float, a: Float) =
                     drawCircle(Brush.radialGradient(listOf(color.copy(alpha = a), Color.Transparent), Offset(cx, cy), r), r, Offset(cx, cy))
@@ -269,7 +275,7 @@ fun ConnectButton(state: Int, enabled: Boolean, rxRate: Long, txRate: Long, modi
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.fillMaxSize().padding(horizontal = 26.dp)) {
+        Canvas(Modifier.fillMaxSize().padding(horizontal = 26.dp).graphicsLayer()) {
             val w = size.width; val fade = 30.dp.toPx()
             fun wave(cy: Float, amp: Float, length: Float, phase: Float, stroke: Float) {
                 val path = androidx.compose.ui.graphics.Path()

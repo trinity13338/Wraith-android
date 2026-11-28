@@ -65,7 +65,14 @@ class Store private constructor(private val context: Context, initial: JSONObjec
             return JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8))
         }
 
-        private fun key(): SecretKey {
+        /** Opening the Keystore takes long; the key is looked up once per process. */
+        @Volatile private var cachedKey: SecretKey? = null
+        private fun key(): SecretKey = cachedKey ?: synchronized(this) { cachedKey ?: loadKey().also { cachedKey = it } }
+
+        /** Unsaved changes of the open store reach the disk (before the tunnel process reads the file). */
+        fun flush() { instance?.flushPending() }
+
+        private fun loadKey(): SecretKey {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             if (!ks.containsAlias(KEY_ALIAS)) {
                 KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
@@ -159,16 +166,41 @@ class Store private constructor(private val context: Context, initial: JSONObjec
         return changed
     }
 
+    /**
+     * The change is visible at once; encrypting and writing happen on a background thread, and
+     * changes in quick succession are written once. [flushPending] waits for the write.
+     */
     @Synchronized fun save() {
-        if (!memory) {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key())
-            val data = cipher.doFinal(state.toString().toByteArray(Charsets.UTF_8))
-            val f = file(context)
-            var out: FileOutputStream? = null
-            try { out = f.startWrite(); out.write(cipher.iv); out.write(data); f.finishWrite(out) } catch (e: Exception) { if (out != null) f.failWrite(out); throw e }
-        }
+        if (!memory) { written++; if (!writeQueued) { writeQueued = true; writer.execute { writeNow() } } }
         _revision.value++
+    }
+
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "wraith-store").apply { isDaemon = true } }
+    private val writeLock = Any()
+    private var written = 0L          // changes made (under the store's lock)
+    private var writeQueued = false   // a write is waiting on the writer thread
+    @Volatile private var onDisk = 0L // the change count the file holds
+
+    private fun writeNow() {
+        val (text, version) = synchronized(this) { writeQueued = false; state.toString() to written }
+        synchronized(writeLock) {
+            if (version <= onDisk) return
+            try {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, key())
+                val data = cipher.doFinal(text.toByteArray(Charsets.UTF_8))
+                val f = file(context)
+                var out: FileOutputStream? = null
+                try { out = f.startWrite(); out.write(cipher.iv); out.write(data); f.finishWrite(out) } catch (e: Exception) { if (out != null) f.failWrite(out); throw e }
+                onDisk = version
+            } catch (e: Exception) { AppLog.add(L.t("Не удалось сохранить данные: ", "Could not save data: ") + e.safe()) }
+        }
+    }
+
+    private fun flushPending() {
+        if (memory) return
+        val target = synchronized(this) { written }
+        if (onDisk < target) writeNow()
     }
 
     @Synchronized fun snapshot(): JSONObject = state.copy()

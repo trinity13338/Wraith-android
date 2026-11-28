@@ -302,8 +302,8 @@ object XrayRuntimeConfig {
 
     private fun dnsHost(value: String): String = try { val s = value.trim(); if (isIpLiteral(s)) s else if ("://" in s) URI.create(s).host.orEmpty() else s } catch (_: Exception) { "" }
 
-    /** Provider DNS (with «DNS из JSON»), else the user's own DNS, else the phone's resolver through
-     *  LocalDns (the Private DNS host when set, otherwise DNS-over-TLS to 1.1.1.1). */
+    /** Provider DNS (with «DNS из JSON»), else the user's own DNS, else LocalDns through the tunnel
+     *  (DNS-over-TLS to the Private DNS host when set, otherwise to 1.1.1.1). */
     private fun dns(p: JSONObject, s: JSONObject): JSONObject {
         var value = if (s.optBoolean("dnsFromJson", false)) RoutingConfig.dnsAddress(p.optJSONObject("routing"), "Remote") else ""
         if (value.isEmpty()) value = DnsChoice.custom(s)

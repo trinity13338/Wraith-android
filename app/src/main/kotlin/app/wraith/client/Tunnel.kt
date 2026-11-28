@@ -75,27 +75,36 @@ object CoreRouter {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("running_routing", routing).apply()
     }
 
+    /** Start, stop and restart run in order off the main thread: they copy the store and wait for it to be on disk. */
+    private val commands = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "wraith-router").apply { isDaemon = true } }
+
     fun start(context: Context) {
         val c = context.applicationContext
-        active(c, true); rememberRouting(c)
-        AppLog.add(L.t("Запуск подключения · Wraith ", "Starting connection · Wraith ") + WraithApp.VERSION)
         Tunnel.clearError()
-        c.startForegroundService(Intent(c, XrayVpnService::class.java))
+        commands.execute {
+            active(c, true); rememberRouting(c); Store.flush()
+            AppLog.add(L.t("Запуск подключения · Wraith ", "Starting connection · Wraith ") + WraithApp.VERSION)
+            try { c.startForegroundService(Intent(c, XrayVpnService::class.java)) } catch (e: Exception) { AppLog.add("Xray: " + e.safe()) }
+        }
     }
 
     fun stop(context: Context) {
         val c = context.applicationContext
-        // A plain startService from the background throws when the service is gone; a foreground
-        // start is always allowed for a VPN app and the service stops itself right away.
-        try { c.startService(Intent(c, XrayVpnService::class.java).setAction("stop")) }
-        catch (_: IllegalStateException) { c.startForegroundService(Intent(c, XrayVpnService::class.java).setAction("stop")) }
+        commands.execute {
+            // A plain startService from the background throws when the service is gone; a foreground
+            // start is always allowed for a VPN app and the service stops itself right away.
+            try { c.startService(Intent(c, XrayVpnService::class.java).setAction("stop")) }
+            catch (_: IllegalStateException) { try { c.startForegroundService(Intent(c, XrayVpnService::class.java).setAction("stop")) } catch (_: Exception) {} }
+        }
     }
 
     fun restart(context: Context) {
         val c = context.applicationContext
-        if (!active(c)) { start(c); return }
-        rememberRouting(c)
-        c.startForegroundService(Intent(c, XrayVpnService::class.java).setAction("restart"))
+        commands.execute {
+            if (!active(c)) { active(c, true); rememberRouting(c); Store.flush(); c.startForegroundService(Intent(c, XrayVpnService::class.java)); return@execute }
+            rememberRouting(c); Store.flush()
+            c.startForegroundService(Intent(c, XrayVpnService::class.java).setAction("restart"))
+        }
     }
 
     fun stopped(c: Context) = active(c, false)
@@ -140,6 +149,7 @@ class XrayVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
     private var xray: IsolatedXray? = null
     private var localDns: LocalDns? = null
+    private var tunnelDns: LocalDns? = null
     @Volatile private var notifySpeed = false
     private var baseRx = 0L; private var baseTx = 0L; private var lastRx = 0L; private var lastTx = 0L
 
@@ -190,10 +200,12 @@ class XrayVpnService : VpnService() {
             val dns = XrayRuntimeConfig.androidDns(snapshot, selected, settings)
             val geodata = XrayAssets.ensure(this)
             val core = IsolatedXray(this).also { xray = it }
-            // The core resolves server names through Android's resolver (Private DNS included).
+            // The server's own name is resolved outside the tunnel (there is none yet); everything the
+            // apps and the routing ask goes through the tunnel (Private DNS or 1.1.1.1 over TLS).
             val local = localDns ?: LocalDns.open(this).also { localDns = it }
             core.setDNS(local.endpoint)
-            settings.put(LocalDns.KEY, local.endpoint)
+            val inside = tunnelDns ?: LocalDns.open(this, viaTunnel = true).also { tunnelDns = it }
+            settings.put(LocalDns.KEY, inside.endpoint)
             // The configuration is built before the TUN exists: a broken profile must not leave
             // the phone with a VPN interface that blackholes every app.
             XrayRuntimeConfig.build(snapshot, selected, 0, core)
@@ -255,6 +267,7 @@ class XrayVpnService : VpnService() {
         try { core?.invoke(jsonOf("apiVersion" to 3, "method" to "stopXray", "payload" to JSONObject()).toString()) } catch (_: Throwable) {}
         core?.resetDNS(); xray = null
         localDns?.close(); localDns = null
+        tunnelDns?.close(); tunnelDns = null
         try { tun?.close() } catch (_: IOException) {}
         tun = null
         flushTraffic()
