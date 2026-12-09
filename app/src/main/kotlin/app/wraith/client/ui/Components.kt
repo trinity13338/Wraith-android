@@ -194,9 +194,13 @@ fun FlagBadge(code: String, fallback: String, size: Dp = 44.dp, selected: Boolea
     val ctx = LocalContext.current
     val bitmap: ImageBitmap? = remember(code) { Flags.bitmap(ctx, code)?.asImageBitmap() }
     val ring = if (selected) W.accent else W.stroke
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.32f)).background(W.glassHigh).border(if (selected) 2.dp else 1.dp, ring, RoundedCornerShape(size * 0.32f)), contentAlignment = Alignment.Center) {
-        if (bitmap != null) Image(bitmap, null, Modifier.size(size * 0.62f).clip(CircleShape), contentScale = ContentScale.Crop)
+    val shape = RoundedCornerShape(size * 0.32f)
+    Box(Modifier.size(size).clip(shape).background(W.glassHigh), contentAlignment = Alignment.Center) {
+        // флаг — на весь квадрат; рамка рисуется поверх, чтобы её не перекрыть
+        if (bitmap != null) Image(bitmap, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
         else Text(fallback, color = W.accent, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Medium)
+        Box(Modifier.matchParentSize().border(if (selected) 2.dp else 1.dp, ring, shape))
     }
 }
 

@@ -88,37 +88,128 @@ class UpdateJob : JobService() {
     override fun onStopJob(p: JobParameters): Boolean { work?.cancel(true); return true }
 }
 
-/** One Quick Settings tile that toggles the selected server. */
+/**
+ * Плитка в шторке: включает и выключает выбранный сервер.
+ *
+ * Состояние берётся не только из памяти процесса приложения (её стирает перезапуск процесса,
+ * а vivo и другие прошивки убивают фон часто): если туннель в :xray работает, плитка это видит
+ * сразу. После нажатия плитка мгновенно показывает «Подключение…»/«Отключение…», пока ядро не
+ * подтвердит. Пока шторка открыта, плитка следит за состоянием сама.
+ */
 class QuickTile : TileService() {
     companion object {
         fun sync(context: Context) {
             // Some vendor ROMs throw here; a tile refresh must never break the caller.
             try { requestListeningState(context, ComponentName(context, QuickTile::class.java)) } catch (_: Exception) {}
         }
+
+        /** Ожидаемое состояние после нажатия, до подтверждения от ядра. */
+        @Volatile private var pending = -1
+        @Volatile private var pendingAt = 0L
+        private const val PENDING_MS = 15_000L
+    }
+
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var watching = false
+    private val watch = object : Runnable {
+        override fun run() { if (watching) { render(); main.postDelayed(this, 500) } }
     }
 
     override fun onStartListening() {
         super.onStartListening()
         CoreRouter.verify(this)
+        watching = true
+        render()
+        main.postDelayed(watch, 500)
+    }
+
+    override fun onStopListening() {
+        watching = false
+        main.removeCallbacks(watch)
+        super.onStopListening()
+    }
+
+    /** XrayVpnService запущен (в :xray). getRunningServices по-прежнему отдаёт свои службы. */
+    private fun serviceRunning(): Boolean = try {
+        @Suppress("DEPRECATION")
+        getSystemService(android.app.ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
+            .any { it.service.packageName == packageName && it.service.className == XrayVpnService::class.java.name && it.started }
+    } catch (_: Exception) { false }
+
+    /** Настоящее состояние туннеля. */
+    private fun actual(): Int {
+        val s = Tunnel.status.value.state
+        val running = serviceRunning()
+        val fresh = Tunnel.lastSignal != 0L && SystemClock.elapsedRealtime() - Tunnel.lastSignal < 3_000
+        return when {
+            fresh -> s                                   // ядро недавно сообщало состояние — ему и верим
+            running -> if (s == Tunnel.OFF) Tunnel.CONNECTED else s  // процесс приложения перезапускался, а туннель жив
+            else -> Tunnel.OFF
+        }
+    }
+
+    /** Состояние для показа: с учётом только что сделанного нажатия. */
+    private fun shown(): Int {
+        val a = actual()
+        val p = pending
+        if (p < 0) return a
+        val done = (p == Tunnel.OFF && a == Tunnel.OFF) || (p == Tunnel.CONNECTING && a == Tunnel.CONNECTED) ||
+            (p == Tunnel.CONNECTING && a == Tunnel.OFF && Tunnel.status.value.error.isNotEmpty()) ||
+            SystemClock.elapsedRealtime() - pendingAt > PENDING_MS
+        if (done) { pending = -1; return a }
+        return if (p == Tunnel.OFF) Tunnel.STOPPING else Tunnel.CONNECTING
+    }
+
+    private fun render() {
         val tile = qsTile ?: return
         val selected = try { Store.get(this).selected() } catch (_: Exception) { null }
-        val selectedName = selected?.let { PingInfo.displayName(it.optString("name")) } ?: L.t("Сервер не выбран", "No server selected")
+        val st = shown()
         val s = Tunnel.status.value
-        val active = s.profileName.ifBlank { selectedName }
-        tile.label = if (s.state == Tunnel.CONNECTED) active else "Wraith"
-        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = when (s.state) { Tunnel.CONNECTED -> L.t("Подключено", "Connected"); Tunnel.CONNECTING -> L.t("Подключение…", "Connecting…"); else -> selectedName }
-        tile.state = if (selected == null) Tile.STATE_UNAVAILABLE else if (s.state == Tunnel.CONNECTED || s.state == Tunnel.CONNECTING) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        val server = (s.profileName.takeIf { st != Tunnel.OFF && it.isNotBlank() } ?: selected?.optString("name"))
+            ?.let { PingInfo.displayName(it) }
+        val sub = when {
+            st == Tunnel.CONNECTED -> server ?: L.t("Подключено", "Connected")
+            st == Tunnel.CONNECTING -> L.t("Подключение…", "Connecting…")
+            st == Tunnel.STOPPING -> L.t("Отключение…", "Disconnecting…")
+            selected == null -> L.t("Сервер не выбран", "No server selected")
+            s.error.isNotEmpty() -> L.t("Ошибка подключения", "Connection failed")
+            else -> L.t("Выключено", "Off")
+        }
+        tile.label = "Wraith"
+        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = sub
+        if (Build.VERSION.SDK_INT >= 30) tile.stateDescription = sub
+        // Плитка без сервера не «недоступна»: нажатие откроет приложение, а не пропадёт впустую.
+        tile.state = if (st == Tunnel.CONNECTED || st == Tunnel.CONNECTING) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.updateTile()
     }
 
     override fun onClick() {
         super.onClick()
         CoreRouter.verify(this)
-        if (Tunnel.status.value.state != Tunnel.OFF) { CoreRouter.stop(this); sync(this); return }
+        val st = shown()
+        if (st == Tunnel.CONNECTED || st == Tunnel.CONNECTING) {
+            pending = Tunnel.OFF; pendingAt = SystemClock.elapsedRealtime()
+            CoreRouter.stop(this)
+            render()
+            return
+        }
+        if (st == Tunnel.STOPPING) return
         val selected = try { Store.get(this).selected() } catch (_: Exception) { null }
-        if (selected != null && VpnService.prepare(this) == null) { CoreRouter.start(this); sync(this); return }
-        val pending = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(pending) else try { pending.send() } catch (_: PendingIntent.CanceledException) {}
+        if (selected != null && VpnService.prepare(this) == null) {
+            pending = Tunnel.CONNECTING; pendingAt = SystemClock.elapsedRealtime()
+            CoreRouter.start(this)
+            render()
+            return
+        }
+        // Нужен выбор сервера или разрешение VPN: открыть приложение, оно само продолжит подключение.
+        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (selected != null) intent.setAction(Intent.ACTION_VIEW).setData(android.net.Uri.parse("wraith://connect"))
+        val open = {
+            val pi = PendingIntent.getActivity(this, 1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(pi)
+            else try { @Suppress("DEPRECATION") startActivityAndCollapse(intent) } catch (_: Exception) { try { pi.send() } catch (_: Exception) {} }
+        }
+        if (isLocked) unlockAndRun { open() } else open()
     }
 }
 
