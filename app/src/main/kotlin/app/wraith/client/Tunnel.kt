@@ -201,19 +201,20 @@ class XrayVpnService : VpnService() {
             val geodata = XrayAssets.ensure(this)
             val core = IsolatedXray(this).also { xray = it }
             // The server's own name is resolved outside the tunnel (there is none yet); everything the
-            // apps and the routing ask goes through the tunnel (Private DNS or 1.1.1.1 over TLS).
+            // apps and the routing ask goes through the tunnel (Private DNS or Cloudflare DoH).
             val local = localDns ?: LocalDns.open(this).also { localDns = it }
             core.setDNS(local.endpoint)
             val inside = tunnelDns ?: LocalDns.open(this, viaTunnel = true).also { tunnelDns = it }
             settings.put(LocalDns.KEY, inside.endpoint)
             // The configuration is built before the TUN exists: a broken profile must not leave
             // the phone with a VPN interface that blackholes every app.
-            XrayRuntimeConfig.build(snapshot, selected, 0, core)
-            val fd = establish(settings, dns) ?: throw IOException(L.t("Android не создал VPN-интерфейс.", "Android did not create the VPN interface."))
-            tun = fd
-            val config = XrayRuntimeConfig.build(snapshot, selected, fd.fd, core)
+            val config = XrayRuntimeConfig.build(snapshot, selected, 0, core)
             config.child("env").put("xray.location.asset", geodata.absolutePath)
             configureLogs(config)
+            val fd = establish(settings, dns) ?: throw IOException(L.t("Android не создал VPN-интерфейс.", "Android did not create the VPN interface."))
+            tun = fd
+            // Android already routes traffic here. Only the descriptor was unknown before establish().
+            XrayRuntimeConfig.setTunFd(config, fd.fd)
             val result = JSONObject(core.invoke(jsonOf("apiVersion" to 3, "method" to "runXray", "payload" to jsonOf("xrayJson" to config.toString())).toString()))
             if (!result.optBoolean("success")) throw IllegalStateException(result.optString("error", L.t("Xray не запустился.", "Xray did not start.")))
             if (!wanted || command != commandId) { stopCore(); return }

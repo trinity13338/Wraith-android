@@ -33,7 +33,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,24 +51,23 @@ import app.wraith.client.ui.Ic
 import app.wraith.client.ui.NavItem
 import app.wraith.client.ui.Overlays
 import app.wraith.client.ui.PURPOSE_RESTORE
+import app.wraith.client.ui.QrScanner
 import app.wraith.client.ui.ServersScreen
 import app.wraith.client.ui.SettingsScreen
 import app.wraith.client.ui.StatsScreen
 import app.wraith.client.ui.WraithTheme
 import app.wraith.client.ui.palette
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
 
 class MainActivity : ComponentActivity(), Host {
     private val model: AppModel by viewModels()
     private var documentPurpose = 0
     private var exportData = ""
+    private var scanning by mutableStateOf(false)
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) CoreRouter.start(this) else model.toast(L.t("Разрешение VPN не выдано", "VPN permission not granted"))
     }
-    private val qrScan = registerForActivityResult(ScanContract()) { r -> r.contents?.let { model.importText = it } }
     private val openDoc = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) model.importFile(uri, documentPurpose == PURPOSE_RESTORE) }
     private val createDoc = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) model.task(L.t("Сохраняем…", "Saving…")) { contentResolver.openOutputStream(uri)!!.use { it.write(exportData.toByteArray()) }; exportData = ""; L.t("Сохранено", "Saved") }
@@ -78,11 +79,25 @@ class MainActivity : ComponentActivity(), Host {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         model.host = this
-        setContent { App(model) }
+        scanning = savedInstanceState?.getBoolean("scanning") == true
+        setContent {
+            App(model) {
+                if (scanning) QrScanner(this, onClose = { scanning = false }) { text ->
+                    // A scan only fills the review sheet. The user must still press Add.
+                    model.importText = text
+                    scanning = false
+                }
+            }
+        }
         if (model.storeError == null) {
             if (savedInstanceState == null) { model.onOpen(); model.handleIntent(intent) }
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("scanning", scanning)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); model.handleIntent(intent) }
@@ -91,7 +106,7 @@ class MainActivity : ComponentActivity(), Host {
 
     // ---- Host ------------------------------------------------------------------------------------
     override fun requestVpn(intent: Intent) = vpnPermission.launch(intent)
-    override fun scanQr() = qrScan.launch(ScanOptions().setOrientationLocked(false).setBeepEnabled(false).setPrompt(L.t("QR-код сервера или подписки", "QR code of a server or subscription")))
+    override fun scanQr() { scanning = true }
     override fun openDocument(purpose: Int) { documentPurpose = purpose; openDoc.launch(arrayOf("*/*")) }
     override fun export(name: String, data: String) { exportData = data; createDoc.launch(name) }
     override fun pickPhoto() = photoPick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -103,7 +118,7 @@ class MainActivity : ComponentActivity(), Host {
 }
 
 @Composable
-private fun App(m: AppModel) {
+private fun App(m: AppModel, scanner: @Composable () -> Unit) {
     if (m.storeError != null) {
         WraithTheme(palette(ACCENTS.getValue("sakura"), true)) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
@@ -146,6 +161,7 @@ private fun App(m: AppModel) {
                     m.tab, m.inSettings, { m.inSettings = false; m.pages.clear(); m.tab = it }, { if (m.inSettings) { m.pages.clear() } else m.openSettings() })
             }
             Overlays(m)
+            scanner()
         }
     }
 }

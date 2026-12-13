@@ -148,7 +148,7 @@ private fun EmptyServers(m: AppModel) {
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill(L.t("Добавить", "Add"), Ic.Plus, filled = true, modifier = Modifier.weight(1f)) { m.importText = "" }
-                Pill("QR", Ic.Qr, modifier = Modifier.weight(1f)) { m.host?.scanQr() }
+                Pill(L.t("QR-код", "QR code"), Ic.Qr, modifier = Modifier.weight(1f)) { m.host?.scanQr() }
             }
         }
     }

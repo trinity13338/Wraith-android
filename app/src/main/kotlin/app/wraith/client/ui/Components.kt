@@ -104,8 +104,8 @@ fun GlassColumn(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape
 
 /** Status chip of the home screen: optional icon or live dot, then one line of text that never wraps. */
 @Composable
-fun Chip(text: String, icon: ImageVector? = null, dot: Color? = null, pulse: Boolean = false, tint: Color = W.text, modifier: Modifier = Modifier) {
-    Row(modifier.clip(RoundedCornerShape(14.dp)).background(W.glass).border(1.dp, W.stroke, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+fun Chip(text: String, icon: ImageVector? = null, dot: Color? = null, pulse: Boolean = false, tint: Color = W.text, modifier: Modifier = Modifier, compact: Boolean = false) {
+    Row(modifier.clip(RoundedCornerShape(14.dp)).background(W.glass).border(1.dp, W.stroke, RoundedCornerShape(14.dp)).padding(horizontal = if (compact) 6.dp else 12.dp, vertical = if (compact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         if (dot != null) {
             val t = rememberInfiniteTransition(label = "dot")
@@ -113,8 +113,9 @@ fun Chip(text: String, icon: ImageVector? = null, dot: Color? = null, pulse: Boo
             Box(Modifier.size(9.dp).clip(CircleShape).background(dot.copy(alpha = a)))
             Spacer(Modifier.width(8.dp))
         }
-        if (icon != null) { Icon(icon, null, Modifier.size(16.dp), tint = W.muted); Spacer(Modifier.width(7.dp)) }
-        Text(text, color = tint, style = androidx.compose.material3.MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        if (icon != null) { Icon(icon, null, Modifier.size(16.dp), tint = W.muted); Spacer(Modifier.width(if (compact) 4.dp else 7.dp)) }
+        val style = androidx.compose.material3.MaterialTheme.typography.labelLarge
+        Text(text, color = tint, style = style.copy(fontFeatureSettings = "tnum", fontSize = if (compact) 13.sp else style.fontSize, lineHeight = if (compact) 18.sp else style.lineHeight), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 }
 

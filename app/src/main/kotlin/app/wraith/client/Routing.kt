@@ -200,11 +200,11 @@ object DnsChoice {
         try { settings.put(SYSTEM_KEY, read(context).toJsonArray()) } catch (e: Exception) { AppLog.add(L.t("DNS телефона: ", "Phone DNS: ") + e.safe()) }
     }
 
-    /** DNS servers of the best non-VPN network, IPv4 first. */
-    fun read(context: Context): List<String> {
+    /** DNS servers of the selected physical network, IPv4 first. */
+    fun read(context: Context, network: android.net.Network? = Networks.physical(context)): List<String> {
         val out = mutableListOf<String>()
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return out
-        val network = Networks.physical(context) ?: return out
+        if (network == null) return out
         cm.getLinkProperties(network)?.dnsServers?.forEach { a ->
             if (a.isLinkLocalAddress || a.isLoopbackAddress || a.isAnyLocalAddress) return@forEach
             val ip = a.hostAddress?.substringBefore('%') ?: return@forEach

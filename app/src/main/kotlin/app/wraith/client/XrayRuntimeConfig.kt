@@ -13,6 +13,8 @@ object XrayRuntimeConfig {
     const val AUTO_BALANCER = "wraith-auto"
     private val LOCAL = setOf("freedom", "blackhole", "dns", "loopback")
 
+    fun setTunFd(root: JSONObject, tunFd: Int) { root.child("env").put("xray.tun.fd", tunFd.toString()) }
+
     fun build(state: JSONObject, profile: JSONObject, tunFd: Int, xray: IsolatedXray?): JSONObject {
         val settings = state.optJSONObject("settings") ?: JSONObject()
         val source = profile.optString("source").trim()
@@ -23,7 +25,7 @@ object XrayRuntimeConfig {
         // every entrypoint, so none of them reach the core.
         for (k in listOf("api", "metrics", "stats", "remarks", "name", "meta", "version", "reverse", "fakedns")) root.remove(k)
         if (root.optJSONObject("dns") == null || !settings.optBoolean("dnsFromJson", false)) root.put("dns", dns(profile, settings))
-        root.child("env").put("xray.tun.fd", tunFd.toString())
+        setTunFd(root, tunFd)
         // Provider inlets (socks/http for desktop clients) are replaced by the TUN; rules that sent
         // traffic from those inlets to a balancer must see the TUN as well.
         val clientInlets = clientInboundTags(root.optJSONArray("inbounds"))
@@ -303,7 +305,7 @@ object XrayRuntimeConfig {
     private fun dnsHost(value: String): String = try { val s = value.trim(); if (isIpLiteral(s)) s else if ("://" in s) URI.create(s).host.orEmpty() else s } catch (_: Exception) { "" }
 
     /** Provider DNS (with «DNS из JSON»), else the user's own DNS, else LocalDns through the tunnel
-     *  (DNS-over-TLS to the Private DNS host when set, otherwise to 1.1.1.1). */
+     *  (DNS-over-TLS to the Private DNS host when set, otherwise Cloudflare DoH). */
     private fun dns(p: JSONObject, s: JSONObject): JSONObject {
         var value = if (s.optBoolean("dnsFromJson", false)) RoutingConfig.dnsAddress(p.optJSONObject("routing"), "Remote") else ""
         if (value.isEmpty()) value = DnsChoice.custom(s)
