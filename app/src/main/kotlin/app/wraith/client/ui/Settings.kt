@@ -149,7 +149,7 @@ private fun RootPage(m: AppModel, s: JSONObject) {
             SettingRow(L.t("Пинг", "Ping"), Ping.label(s.optString("pingType", "proxyGet")), Ic.Pulse) { m.pages += "ping" }
         }
         section(L.t("Оформление", "Appearance")) {
-            SettingRow(L.t("Фон, цвета и приветствие", "Background, colours and greeting"), if (m.photo != null) L.t("Своё фото", "Own photo") else L.t("Живой градиент", "Live gradient"), Ic.Palette) { m.pages += "appearance" }
+            SettingRow(L.t("Фон, цвета и приветствие", "Background, colours and greeting"), backgroundTitle(m.backgroundMode(s)), Ic.Palette) { m.pages += "appearance" }
         }
         section(L.t("Данные", "Data")) {
             SettingRow(L.t("Экспорт резервной копии", "Export a backup"), null, Ic.Download) {
@@ -433,6 +433,13 @@ private fun PingPage(m: AppModel, s: JSONObject) {
     }
 }
 
+private fun backgroundTitle(mode: String) = when (mode) {
+    "space" -> L.t("Космос", "Space")
+    "video" -> L.t("Видео", "Video")
+    "photo" -> L.t("Своё фото", "Own photo")
+    else -> L.t("Живой градиент", "Live gradient")
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppearancePage(m: AppModel, s: JSONObject) {
@@ -440,14 +447,46 @@ private fun AppearancePage(m: AppModel, s: JSONObject) {
     var dim by remember { mutableFloatStateOf(s.optDouble("bgDim", 0.35).toFloat()) }
     Page(m, L.t("Оформление", "Appearance")) {
         section(L.t("Фон", "Background")) {
-            SettingRow(if (m.photo == null) L.t("Поставить своё фото", "Use your own photo") else L.t("Сменить фото", "Change the photo"), null, Ic.Image) { m.host?.pickPhoto() }
-            if (m.photo != null) {
+            val mode = m.backgroundMode(s)
+            for (option in listOf("gradient", "space", "photo", "video")) {
+                if (option != "gradient") Divider()
+                val icon = when (option) {
+                    "space" -> Ic.Sparkle
+                    "photo" -> Ic.Image
+                    "video" -> Ic.Layers
+                    else -> Ic.Palette
+                }
+                val subtitle = when (option) {
+                    "space" -> L.t("Звёзды ускоряются при подключении", "Stars accelerate when connected")
+                    "video" -> L.t("По кругу, без звука", "Loops without sound")
+                    else -> null
+                }
+                SettingRow(backgroundTitle(option), subtitle, icon, trailing = {
+                    if (mode == option) Icon(Ic.Check, null, tint = W.accent)
+                }) {
+                    when {
+                        option == "photo" && m.photo == null -> m.host?.pickPhoto()
+                        option == "video" && !m.hasVideo -> m.host?.pickVideo()
+                        else -> m.store.setting("backgroundMode", option)
+                    }
+                }
+            }
+            if (mode == "photo" || mode == "video") {
+                val video = mode == "video"
                 Divider()
-                SettingRow(L.t("Убрать фото", "Remove the photo"), null, Ic.Delete, danger = true) { m.removePhoto() }
+                SettingRow(if (video) L.t("Сменить видео", "Change video") else L.t("Сменить фото", "Change photo"), null, Ic.Image) {
+                    if (video) m.host?.pickVideo() else m.host?.pickPhoto()
+                }
+                Divider()
+                SettingRow(if (video) L.t("Убрать видео", "Remove video") else L.t("Убрать фото", "Remove photo"), null, Ic.Delete, danger = true) {
+                    if (video) m.removeVideo() else m.removePhoto()
+                }
                 Divider()
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    Text(L.t("Размытие", "Blur") + if (Build.VERSION.SDK_INT < 31) L.t(" (Android 12+)", " (Android 12+)") else "", color = W.text)
-                    Slider(blur, { blur = it }, onValueChangeFinished = { m.store.setting("bgBlur", blur.toDouble()) }, colors = sliderColors())
+                    if (!video) {
+                        Text(L.t("Размытие", "Blur") + if (Build.VERSION.SDK_INT < 31) L.t(" (Android 12+)", " (Android 12+)") else "", color = W.text)
+                        Slider(blur, { blur = it }, onValueChangeFinished = { m.store.setting("bgBlur", blur.toDouble()) }, colors = sliderColors())
+                    }
                     Text(L.t("Затемнение", "Dimming"), color = W.text)
                     Slider(dim, { dim = it }, onValueChangeFinished = { m.store.setting("bgDim", dim.toDouble()) }, colors = sliderColors())
                 }

@@ -16,7 +16,8 @@ Android VPN client for VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / WireGu
 - **Xray only.** The tunnel runs in an isolated `:xray` process (libXray); latency probes run in a separate `:xray_probe` process.
 - **Any Xray transport.** Share links are handed to Xray as they are, so XHTTP, VLESS encryption, gRPC, WS, HTTPUpgrade and Reality all import. Only protocols Xray cannot dial (TUIC, AnyTLS, SSH, Hysteria v1) are refused.
 - **Interface.**
-  - Your own photo as the background (blur and dimming), or a live gradient that reacts to the connection.
+  - In **Settings → Background, colours and greeting**, choose a live gradient, Space, a photo or a video. Space shows tiny stars on black. They drift slowly when idle and accelerate in a new direction on each connection.
+  - Pick a local video supported by Android (try H.264 in MP4). Wraith keeps a private copy, loops it silently, crops it to fill the screen and stops playback when the app leaves the foreground. Adjust dimming or switch back to your saved photo at any time.
   - Accent colours: presets, the colour of your photo, or Material You.
   - A greeting, live stats in a fixed grid (time, exit IP, delay through the tunnel, speed), a connect button with packets running through it at the speed of the traffic, and a floating tab bar.
 - **Statistics that stay on the phone.** Live speed chart, this session, and daily totals for the last 14 days in `files/traffic.json`. Nothing is uploaded.

@@ -57,6 +57,7 @@ interface Host {
     fun openDocument(purpose: Int)
     fun export(name: String, data: String)
     fun pickPhoto()
+    fun pickVideo()
     fun open(intent: Intent)
     fun install(file: File)
 }
@@ -121,6 +122,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var now by mutableStateOf(SystemClock.elapsedRealtime())
 
     // Appearance.
+    val videoFile = File(ctx.filesDir, "background.video")
+    var hasVideo by mutableStateOf(videoFile.isFile)
+        private set
+    var videoVersion by mutableIntStateOf(0)
+        private set
+
+
     var photo by mutableStateOf<ImageBitmap?>(null)
     var photoAccent by mutableStateOf<Color?>(null)
 
@@ -347,6 +355,50 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // ---- appearance ------------------------------------------------------------------------------
 
+    fun backgroundMode(s: JSONObject): String = when (s.optString("backgroundMode")) {
+        "space" -> "space"
+        "video" -> if (hasVideo) "video" else "gradient"
+        "gradient" -> "gradient"
+        else -> if (photo != null) "photo" else "gradient"
+    }
+
+    fun setVideo(uri: Uri) = task(L.t("Загружаем видео…", "Loading video…")) {
+        val tmp = File(ctx.filesDir, "background.video.tmp")
+        try {
+            val invalid = L.t("Не удалось прочитать видео", "Could not read the video")
+            val input = ctx.contentResolver.openInputStream(uri) ?: throw IllegalArgumentException(invalid)
+            input.use { source -> tmp.outputStream().use { source.copyTo(it) } }
+            val probe = android.media.MediaMetadataRetriever()
+            try {
+                probe.setDataSource(tmp.absolutePath)
+                require(probe.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes") { invalid }
+            } finally { probe.release() }
+            check(tmp.renameTo(videoFile)) { L.t("Не удалось сохранить видео", "Could not save the video") }
+            withContext(Dispatchers.Main) {
+                hasVideo = true
+                videoVersion++
+                store.setting("backgroundMode", "video")
+            }
+        } finally { tmp.delete() }
+        L.t("Фон обновлён", "Background updated")
+    }
+
+    fun videoFailed() {
+        // Keep the file intact but let the user pick another clip on the next tap.
+        hasVideo = false
+        store.setting("backgroundMode", "gradient")
+        toast(L.t("Не удалось воспроизвести видео. Попробуйте MP4 с H.264.", "Cannot play video. Try an H.264 MP4."))
+    }
+
+    fun removeVideo() {
+        if (!videoFile.delete() && videoFile.exists()) {
+            toast(L.t("Не удалось удалить видео", "Could not delete the video"))
+            return
+        }
+        hasVideo = false
+        store.setting("backgroundMode", "gradient")
+    }
+
     private fun photoFile() = File(ctx.filesDir, "background.jpg")
 
     fun loadPhoto() {
@@ -377,13 +429,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val probe = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, probe)
             if (probe.outWidth <= 0) throw IllegalArgumentException(L.t("Это не изображение", "This is not an image"))
-            val tmp = File(ctx.filesDir, "background.tmp"); tmp.writeBytes(bytes); tmp.renameTo(photoFile())
+            val tmp = File(ctx.filesDir, "background.tmp"); tmp.writeBytes(bytes); check(tmp.renameTo(photoFile()))
         }
-        withContext(Dispatchers.Main) { loadPhoto() }
+        withContext(Dispatchers.Main) { store.setting("backgroundMode", "photo"); loadPhoto() }
         L.t("Фон обновлён", "Background updated")
     }
 
-    fun removePhoto() { photoFile().delete(); photo = null; photoAccent = null; if (store.settings().optString("accent") == "photo") setting("accent", "system") }
+    fun removePhoto() { store.setting("backgroundMode", "gradient"); photoFile().delete(); photo = null; photoAccent = null; if (store.settings().optString("accent") == "photo") setting("accent", "system") }
 
     // ---- updates ---------------------------------------------------------------------------------
 

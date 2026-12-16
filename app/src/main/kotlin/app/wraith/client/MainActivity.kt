@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity(), Host {
     private val createDoc = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) model.task(L.t("Сохраняем…", "Saving…")) { contentResolver.openOutputStream(uri)!!.use { it.write(exportData.toByteArray()) }; exportData = ""; L.t("Сохранено", "Saved") }
     }
+    private val videoPick = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) model.setVideo(uri) }
     private val photoPick = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) model.setPhoto(uri) }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -109,6 +110,7 @@ class MainActivity : ComponentActivity(), Host {
     override fun scanQr() { scanning = true }
     override fun openDocument(purpose: Int) { documentPurpose = purpose; openDoc.launch(arrayOf("*/*")) }
     override fun export(name: String, data: String) { exportData = data; createDoc.launch(name) }
+    override fun pickVideo() = videoPick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
     override fun pickPhoto() = photoPick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     override fun open(intent: Intent) { try { startActivity(intent) } catch (e: Exception) { model.error(e) } }
     override fun install(file: File) {
@@ -139,7 +141,12 @@ private fun App(m: AppModel, scanner: @Composable () -> Unit) {
     WraithTheme(palette(accent, settings.optBoolean("amoled"))) {
         BackHandler(m.inSettings || m.tab != 0 || m.pages.isNotEmpty()) { m.back() }
         Box(Modifier.fillMaxSize()) {
-            Backdrop(m.photo, settings.optDouble("bgBlur", 0.0).toFloat(), settings.optDouble("bgDim", 0.35).toFloat(), status.state)
+            val dim = settings.optDouble("bgDim", 0.35).toFloat()
+            when (val mode = m.backgroundMode(settings)) {
+                "space" -> app.wraith.client.ui.Space(status.state == Tunnel.CONNECTED)
+                "video" -> app.wraith.client.ui.VideoBackground(m, dim)
+                else -> Backdrop(m.photo.takeIf { mode == "photo" }, settings.optDouble("bgBlur", 0.0).toFloat(), dim, status.state)
+            }
             val screen = if (m.inSettings) 10 + m.pages.size else m.tab
             AnimatedContent(screen, transitionSpec = {
                 val forward = targetState > initialState
