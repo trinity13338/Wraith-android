@@ -435,6 +435,9 @@ private fun PingPage(m: AppModel, s: JSONObject) {
 
 private fun backgroundTitle(mode: String) = when (mode) {
     "space" -> L.t("Космос", "Space")
+    "rain" -> L.t("Дождь", "Rain")
+    "snow" -> L.t("Снег", "Snow")
+    "black" -> L.t("Чёрный фон", "Black background")
     "video" -> L.t("Видео", "Video")
     "photo" -> L.t("Своё фото", "Own photo")
     else -> L.t("Живой градиент", "Live gradient")
@@ -448,10 +451,11 @@ private fun AppearancePage(m: AppModel, s: JSONObject) {
     Page(m, L.t("Оформление", "Appearance")) {
         section(L.t("Фон", "Background")) {
             val mode = m.backgroundMode(s)
-            for (option in listOf("gradient", "space", "photo", "video")) {
+            for (option in listOf("gradient", "space", "rain", "snow", "photo", "video")) {
                 if (option != "gradient") Divider()
                 val icon = when (option) {
-                    "space" -> Ic.Sparkle
+                    "space", "snow" -> Ic.Sparkle
+                    "rain" -> Ic.Pulse
                     "photo" -> Ic.Image
                     "video" -> Ic.Layers
                     else -> Ic.Palette
@@ -469,6 +473,25 @@ private fun AppearancePage(m: AppModel, s: JSONObject) {
                         option == "video" && !m.hasVideo -> m.host?.pickVideo()
                         else -> m.store.setting("backgroundMode", option)
                     }
+                }
+            }
+            if (mode == "rain" || mode == "snow") {
+                val options = buildList {
+                    add("black")
+                    if (m.photo != null) add("photo")
+                    if (m.hasVideo) add("video")
+                }
+                val title = L.t("Обои под осадками", "Wallpaper behind precipitation")
+                val current = s.optString("weatherWallpaper").takeIf { it in options } ?: "black"
+                Divider()
+                if (options.size > 1) {
+                    SettingRow(title, backgroundTitle(current), Ic.Image) {
+                        m.choice = Choice(title, options.map(::backgroundTitle), options.indexOf(current)) {
+                            m.store.setting("weatherWallpaper", options[it])
+                        }
+                    }
+                } else {
+                    SettingRow(title, L.t("Сначала добавьте фото или видео в разделе «Фон»", "Add a photo or video in Background first"), Ic.Image)
                 }
             }
             if (mode == "photo" || mode == "video") {

@@ -29,6 +29,12 @@ class Store private constructor(private val context: Context, initial: JSONObjec
     /** Bumped on every change, so the interface can recompose. */
     val revision: StateFlow<Long> = _revision
 
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "wraith-store").apply { isDaemon = true } }
+    private val writeLock = Any()
+    private var written = 0L          // changes made (under the store's lock)
+    private var writeQueued = false   // a write is waiting on the writer thread
+    @Volatile private var onDisk = 0L // the change count the file holds
+
     init {
         state = initial ?: try {
             val f = file(context)
@@ -174,12 +180,6 @@ class Store private constructor(private val context: Context, initial: JSONObjec
         if (!memory) { written++; if (!writeQueued) { writeQueued = true; writer.execute { writeNow() } } }
         _revision.value++
     }
-
-    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "wraith-store").apply { isDaemon = true } }
-    private val writeLock = Any()
-    private var written = 0L          // changes made (under the store's lock)
-    private var writeQueued = false   // a write is waiting on the writer thread
-    @Volatile private var onDisk = 0L // the change count the file holds
 
     private fun writeNow() {
         val (text, version) = synchronized(this) { writeQueued = false; state.toString() to written }

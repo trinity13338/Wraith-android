@@ -35,7 +35,7 @@ import javax.crypto.spec.SecretKeySpec
  */
 object Subscriptions {
     /** Remnawave returns per-host Xray JSON for this Happ Android signature. */
-    const val USER_AGENT = "Happ/4.4.1/Android"
+    const val USER_AGENT = "Happ/1337/Android"
     private class CompactResponse : IOException()
 
     fun create(c: Context, url: String): JSONObject {
@@ -63,8 +63,8 @@ object Subscriptions {
         if (custom.isNotEmpty()) { fetch(c, sub, url, custom, true); return }
         val id = clientNumericId(store)
         try { fetch(c, sub, url, "$USER_AGENT/$id", false) } catch (_: CompactResponse) {
-            // Some panels expose their complete per-host Xray document only to this signature.
-            fetch(c, sub, url, "Happ/4.4.1/Android/$id", true)
+            // The retry accepts compact replies with the same subscription signature.
+            fetch(c, sub, url, "$USER_AGENT/$id", true)
         }
     }
 

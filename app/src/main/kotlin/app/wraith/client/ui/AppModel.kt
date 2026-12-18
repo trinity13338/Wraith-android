@@ -356,7 +356,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     // ---- appearance ------------------------------------------------------------------------------
 
     fun backgroundMode(s: JSONObject): String = when (s.optString("backgroundMode")) {
-        "space" -> "space"
+        "space", "rain", "snow" -> s.optString("backgroundMode")
         "video" -> if (hasVideo) "video" else "gradient"
         "gradient" -> "gradient"
         else -> if (photo != null) "photo" else "gradient"
@@ -386,7 +386,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun videoFailed() {
         // Keep the file intact but let the user pick another clip on the next tap.
         hasVideo = false
-        store.setting("backgroundMode", "gradient")
+        val mode = backgroundMode(store.settings())
+        if (mode == "rain" || mode == "snow") store.setting("weatherWallpaper", "black")
+        else store.setting("backgroundMode", "gradient")
         toast(L.t("Не удалось воспроизвести видео. Попробуйте MP4 с H.264.", "Cannot play video. Try an H.264 MP4."))
     }
 

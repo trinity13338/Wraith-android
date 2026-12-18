@@ -142,10 +142,19 @@ private fun App(m: AppModel, scanner: @Composable () -> Unit) {
         BackHandler(m.inSettings || m.tab != 0 || m.pages.isNotEmpty()) { m.back() }
         Box(Modifier.fillMaxSize()) {
             val dim = settings.optDouble("bgDim", 0.35).toFloat()
+            val blur = settings.optDouble("bgBlur", 0.0).toFloat()
             when (val mode = m.backgroundMode(settings)) {
                 "space" -> app.wraith.client.ui.Space(status.state == Tunnel.CONNECTED)
                 "video" -> app.wraith.client.ui.VideoBackground(m, dim)
-                else -> Backdrop(m.photo.takeIf { mode == "photo" }, settings.optDouble("bgBlur", 0.0).toFloat(), dim, status.state)
+                "rain", "snow" -> {
+                    Box(Modifier.fillMaxSize().background(Color.Black))
+                    when (settings.optString("weatherWallpaper")) {
+                        "photo" -> m.photo?.let { app.wraith.client.ui.PhotoBackdrop(it, blur, dim) }
+                        "video" -> if (m.hasVideo) app.wraith.client.ui.VideoBackground(m, dim)
+                    }
+                    if (status.state == Tunnel.CONNECTED) app.wraith.client.ui.Precipitation(snow = mode == "snow")
+                }
+                else -> Backdrop(m.photo.takeIf { mode == "photo" }, blur, dim, status.state)
             }
             val screen = if (m.inSettings) 10 + m.pages.size else m.tab
             AnimatedContent(screen, transitionSpec = {

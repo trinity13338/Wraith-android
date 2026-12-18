@@ -208,15 +208,23 @@ fun FlagBadge(code: String, fallback: String, size: Dp = 44.dp, selected: Boolea
 @Composable
 fun latencyColor(ms: Int): Color = when { ms < 0 -> W.bad; ms < 150 -> W.good; ms < 400 -> W.warn; else -> W.bad }
 
+@Composable
+internal fun PhotoBackdrop(photo: ImageBitmap, blur: Float, dim: Float) {
+    val c = W
+    Box(Modifier.fillMaxSize().background(c.bg)) {
+        Image(photo, null, Modifier.fillMaxSize().then(if (blur > 0.01f && Build.VERSION.SDK_INT >= 31) Modifier.blur((blur * 28).dp) else Modifier), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.15f + dim * 0.35f), 0.42f to Color.Black.copy(alpha = 0.1f + dim * 0.45f), 1f to c.bg.copy(alpha = 0.82f + dim * 0.16f))))
+    }
+}
+
 /** Full-screen backdrop: the user's photo (blurred and dimmed) or a slow animated aurora. */
 @Composable
 fun Backdrop(photo: ImageBitmap?, blur: Float, dim: Float, state: Int) {
     val c = W
     Box(Modifier.fillMaxSize().background(c.bg)) {
         if (photo != null) {
-            Image(photo, null, Modifier.fillMaxSize().then(if (blur > 0.01f && Build.VERSION.SDK_INT >= 31) Modifier.blur((blur * 28).dp) else Modifier), contentScale = ContentScale.Crop)
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = 0.15f + dim * 0.35f), 0.42f to Color.Black.copy(alpha = 0.1f + dim * 0.45f), 1f to c.bg.copy(alpha = 0.82f + dim * 0.16f))))
+            PhotoBackdrop(photo, blur, dim)
         } else {
             // The aurora drifts over 26 s: 15 redraws a second are plenty, and it sits on its own layer, so
             // it never makes the rest of the screen redraw (60 full-screen gradients a second made the app lag).
