@@ -356,7 +356,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     // ---- appearance ------------------------------------------------------------------------------
 
     fun backgroundMode(s: JSONObject): String = when (s.optString("backgroundMode")) {
-        "space", "rain", "snow" -> s.optString("backgroundMode")
+        "space", "rain", "snow", "matrix" -> s.optString("backgroundMode")
         "video" -> if (hasVideo) "video" else "gradient"
         "gradient" -> "gradient"
         else -> if (photo != null) "photo" else "gradient"

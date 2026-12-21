@@ -435,6 +435,7 @@ private fun PingPage(m: AppModel, s: JSONObject) {
 
 private fun backgroundTitle(mode: String) = when (mode) {
     "space" -> L.t("Космос", "Space")
+    "matrix" -> L.t("Матрица", "Matrix")
     "rain" -> L.t("Дождь", "Rain")
     "snow" -> L.t("Снег", "Snow")
     "black" -> L.t("Чёрный фон", "Black background")
@@ -451,10 +452,11 @@ private fun AppearancePage(m: AppModel, s: JSONObject) {
     Page(m, L.t("Оформление", "Appearance")) {
         section(L.t("Фон", "Background")) {
             val mode = m.backgroundMode(s)
-            for (option in listOf("gradient", "space", "rain", "snow", "photo", "video")) {
+            for (option in listOf("gradient", "space", "matrix", "rain", "snow", "photo", "video")) {
                 if (option != "gradient") Divider()
                 val icon = when (option) {
                     "space", "snow" -> Ic.Sparkle
+                    "matrix" -> Ic.Code
                     "rain" -> Ic.Pulse
                     "photo" -> Ic.Image
                     "video" -> Ic.Layers
@@ -462,6 +464,7 @@ private fun AppearancePage(m: AppModel, s: JSONObject) {
                 }
                 val subtitle = when (option) {
                     "space" -> L.t("Звёзды ускоряются при подключении", "Stars accelerate when connected")
+                    "matrix" -> L.t("Цифровой дождь в выбранном цвете при подключении", "Digital rain in the accent colour when connected")
                     "video" -> L.t("По кругу, без звука", "Loops without sound")
                     else -> null
                 }
@@ -591,4 +594,3 @@ private fun SchemesPage(m: AppModel) {
 
 const val PURPOSE_IMPORT = 1
 const val PURPOSE_RESTORE = 2
-

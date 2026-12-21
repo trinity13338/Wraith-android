@@ -145,6 +145,10 @@ private fun App(m: AppModel, scanner: @Composable () -> Unit) {
             val blur = settings.optDouble("bgBlur", 0.0).toFloat()
             when (val mode = m.backgroundMode(settings)) {
                 "space" -> app.wraith.client.ui.Space(status.state == Tunnel.CONNECTED)
+                "matrix" -> {
+                    Box(Modifier.fillMaxSize().background(Color.Black))
+                    app.wraith.client.ui.MatrixRain(accent, status.state == Tunnel.CONNECTED)
+                }
                 "video" -> app.wraith.client.ui.VideoBackground(m, dim)
                 "rain", "snow" -> {
                     Box(Modifier.fillMaxSize().background(Color.Black))
