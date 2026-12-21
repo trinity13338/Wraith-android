@@ -3,8 +3,11 @@ package app.wraith.client
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -68,6 +71,15 @@ class MainActivity : ComponentActivity(), Host {
     private var documentPurpose = 0
     private var exportData = ""
     private var scanning by mutableStateOf(false)
+    private var refreshListening = false
+    private val displayManager by lazy { getSystemService(DisplayManager::class.java) }
+    private val refreshListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == currentDisplay()?.displayId) preferDisplayRefreshRate()
+        }
+    }
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) CoreRouter.start(this) else model.toast(L.t("Разрешение VPN не выдано", "VPN permission not granted"))
@@ -107,18 +119,53 @@ class MainActivity : ComponentActivity(), Host {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); model.handleIntent(intent) }
-    override fun onResume() { super.onResume(); preferDisplayRefreshRate(); if (model.storeError == null) model.resumeUpdate() }
-    override fun onDestroy() { if (model.host === this) model.host = null; super.onDestroy() }
+    override fun onResume() {
+        super.onResume()
+        preferDisplayRefreshRate()
+        startRefreshListener()
+        if (model.storeError == null) model.resumeUpdate()
+    }
+    override fun onPause() { stopRefreshListener(); super.onPause() }
+    override fun onDestroy() {
+        stopRefreshListener()
+        if (model.host === this) model.host = null
+        super.onDestroy()
+    }
 
-    /** Ask the window scheduler for the fastest mode the current display supports. */
+    private fun startRefreshListener() {
+        if (refreshListening) return
+        displayManager.registerDisplayListener(refreshListener, Handler(Looper.getMainLooper()))
+        refreshListening = true
+    }
+
+    private fun stopRefreshListener() {
+        if (!refreshListening) return
+        displayManager.unregisterDisplayListener(refreshListener)
+        refreshListening = false
+    }
+
+    @Suppress("DEPRECATION")
+    private fun currentDisplay() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+
+    /**
+     * Ask the window scheduler for the fastest mode the current display supports. Android 15
+     * defaults Views to its 60 Hz "Normal" frame-rate vote, so on API 35+ we also opt out of
+     * adaptive-refresh power balancing, hand the decor view the display's maximum rate, and
+     * re-apply that on resume and whenever the display/mode changes.
+     */
     @Suppress("DEPRECATION")
     private fun preferDisplayRefreshRate() {
-        val current = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+        val current = currentDisplay()
         val rate = current?.supportedModes?.maxOfOrNull { it.refreshRate } ?: return
         val attributes = window.attributes
         if (attributes.preferredRefreshRate != rate) {
             attributes.preferredRefreshRate = rate
             window.attributes = attributes
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            window.isFrameRatePowerSavingsBalanced = false
+            val root = window.decorView
+            if (root.requestedFrameRate != rate) root.requestedFrameRate = rate
         }
     }
 

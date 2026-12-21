@@ -131,7 +131,7 @@ private fun RootPage(m: AppModel, s: JSONObject) {
         item {
             Column(Modifier.statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp)) {
                 Text(L.t("Настройки", "Settings"), color = W.text, style = MaterialTheme.typography.headlineMedium)
-                Text("Wraith ${WraithApp.VERSION} · Xray", color = W.muted, style = MaterialTheme.typography.bodySmall)
+                Text("Wraith ${WraithApp.VERSION} · " + L.t("большое обновление", "big update") + " · Xray", color = W.muted, style = MaterialTheme.typography.bodySmall)
             }
         }
         section(L.t("Подключение", "Connection")) {
@@ -174,8 +174,8 @@ private fun RootPage(m: AppModel, s: JSONObject) {
             SettingRow(L.t("Команды wraith://", "wraith:// commands"), null, Ic.Link) { m.pages += "schemes" }
             Divider()
             SettingRow(L.t("О Wraith", "About Wraith"), null, Ic.Info) {
-                m.info = "Wraith ${WraithApp.VERSION}" to L.t("Клиент для VLESS, VMess, Trojan, Shadowsocks, Hysteria2 и WireGuard на ядре Xray.\n\nНикакой статистики об использовании не собирается. Обновления проверяются через GitHub, в запросе только версия приложения.\n\nЛицензия GPL-3.0-or-later. Xray-core — MPL-2.0, libXray — MIT, флаги — flag-icons (MIT).",
-                    "A client for VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and WireGuard on the Xray core.\n\nNo usage statistics are collected. Updates are checked on GitHub; the request carries only the app version.\n\nLicence GPL-3.0-or-later. Xray-core — MPL-2.0, libXray — MIT, flags — flag-icons (MIT).")
+                m.info = "Wraith ${WraithApp.VERSION} — " + L.t("большое обновление", "big update") to L.t("Клиент для VLESS, VMess, Trojan, Shadowsocks, Hysteria2 и WireGuard на ядре Xray.\n\nЧто нового в 0.14.0: Liquid Glass по всему интерфейсу, интерактивное стекло на нажатие, GlassLens-навигация, анимации на нативной частоте до 120 Гц и исправление Matrix.\n\nНикакой статистики об использовании не собирается. Обновления проверяются через GitHub, в запросе только версия приложения.\n\nЛицензия GPL-3.0-or-later. Xray-core — MPL-2.0, libXray — MIT, флаги — flag-icons (MIT), GlassLens — bilalgursen/liquid-glass (MIT).",
+                    "A client for VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and WireGuard on the Xray core.\n\nWhat's new in 0.14.0: Liquid Glass throughout, interactive press glass, GlassLens navigation, native refresh-rate animations up to 120 Hz, and the Matrix refresh-rate fix.\n\nNo usage statistics are collected. Updates are checked on GitHub; the request carries only the app version.\n\nLicence GPL-3.0-or-later. Xray-core — MPL-2.0, libXray — MIT, flags — flag-icons (MIT), GlassLens — bilalgursen/liquid-glass (MIT).")
             }
         }
     }

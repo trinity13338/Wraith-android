@@ -1,5 +1,6 @@
 package app.wraith.client.ui
 
+import android.animation.ValueAnimator
 import android.os.Build
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
@@ -490,7 +491,19 @@ private fun LiquidNavBar(
             bud.x = 1f
             bud.velocity = 0f
             prepared = true
-        } else if (!lensHeld) {
+        }
+        // Respect the system "Remove animations / Reduce Motion" setting: the highlight jumps.
+        if (ValueAnimator.getDurationScale() == 0f) {
+            center.x = selectedCenter
+            center.velocity = 0f
+            centerGoal = selectedCenter
+            press.x = 0f
+            press.velocity = 0f
+            bud.x = 1f
+            bud.velocity = 0f
+            return@LaunchedEffect
+        }
+        if (!lensHeld) {
             centerGoal = selectedCenter
             lensLoops = true
         }
@@ -509,6 +522,16 @@ private fun LiquidNavBar(
             }
             val dt = ((now - previous) / 1_000_000_000f).coerceIn(0f, 0.05f)
             previous = now
+            if (ValueAnimator.getDurationScale() == 0f) {
+                center.x = centerGoal
+                center.velocity = 0f
+                press.x = 0f
+                press.velocity = 0f
+                bud.x = 1f
+                bud.velocity = 0f
+                lensLoops = false
+                break
+            }
             val dragging = lensDragging
             val centerMoving = stepNavSpring(center, centerGoal, if (dragging) NavDragSpring else NavSlideSpring, dt)
             val traveling = !dragging && abs(center.x - centerGoal) > slotWidth * NavTravelThreshold
@@ -551,6 +574,7 @@ private fun LiquidNavBar(
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (ValueAnimator.getDurationScale() == 0f) return@awaitEachGesture
                     val pointerId = down.id
                     val downX = down.position.x
                     val downIndex = localIndex(downX)
