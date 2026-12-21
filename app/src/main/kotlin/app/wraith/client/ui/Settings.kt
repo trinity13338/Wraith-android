@@ -188,7 +188,7 @@ private fun appModeSummary(s: JSONObject): String {
 
 @Composable
 private fun Segmented(values: List<String>, labels: List<String>, current: String, onPick: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(CircleShape).background(W.glass).border(1.dp, W.stroke, CircleShape).padding(4.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(CircleShape).liquidGlass(CircleShape, W.glass, blurRadius = 4.dp, bevelWidth = 14.dp, glassThickness = 7.dp, tintAlpha = 0.55f).padding(4.dp)) {
         values.forEachIndexed { i, v ->
             val on = v == current
             Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if (on) W.accent else Color.Transparent).clickable { if (!on) onPick(v) }, contentAlignment = Alignment.Center) {
@@ -530,7 +530,11 @@ private fun AppearancePage(m: AppModel, s: JSONObject) {
                 options.forEach { key ->
                     val color = when (key) { "photo" -> m.photoAccent!!; "system" -> if (Build.VERSION.SDK_INT >= 31) Color(m.ctx.getColor(android.R.color.system_accent1_200)) else W.accent; else -> ACCENTS.getValue(key) }
                     val on = key == current
-                    Column(Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) W.glassHigh else W.glass).border(if (on) 2.dp else 1.dp, if (on) color else W.stroke, RoundedCornerShape(20.dp))
+                    val shape = RoundedCornerShape(20.dp)
+                    Column(Modifier.clip(shape)
+                        .liquidGlass(shape, if (on) W.glassHigh else W.glass, blurRadius = 4.dp, bevelWidth = 12.dp, glassThickness = 6.dp,
+                            tintAlpha = if (on) 1f else 0.55f, highlight = if (on) 0f else 1f)
+                        .then(if (on) Modifier.border(2.dp, color, shape) else Modifier)
                         .clickable { m.setting("accent", key) }.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(34.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) { if (on) Icon(Ic.Check, null, Modifier.size(18.dp), tint = Color.Black.copy(alpha = 0.7f)) }
                         Spacer(Modifier.height(6.dp))

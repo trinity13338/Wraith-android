@@ -11,3 +11,7 @@ The Android binding is based on libXray v26.9.30, distributed under the MIT Lice
 ## flag-icons
 
 Server flags come from flag-icons v7.6.0 by Panayiotis Lipiridis, MIT License (`app/src/main/assets/licenses/flag-icons.txt`), packed into `app/src/main/assets/flags.png`. Upstream: https://github.com/lipis/flag-icons.
+
+## Liquid Glass probe
+
+The experimental Liquid Glass surface in `ui/LiquidGlass.kt` adapts the backdrop-capture plumbing and rounded-rectangle SDF shader structure from [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) (Apache License 2.0, Copyright 2025 Kyant). The squircle/Snell lens equations follow [sohumsuthar/liquid-glass](https://github.com/sohumsuthar/liquid-glass) (MIT), and the dark glass tone constants follow the measurements documented by [liquid_glass_widgets](https://github.com/sdegenaar/liquid_glass_widgets) (MIT).

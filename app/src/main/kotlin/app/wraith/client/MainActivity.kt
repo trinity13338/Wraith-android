@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ import app.wraith.client.ui.FloatingNav
 import app.wraith.client.ui.HomeScreen
 import app.wraith.client.ui.Host
 import app.wraith.client.ui.Ic
+import app.wraith.client.ui.LocalLiquidGlassBackdrop
 import app.wraith.client.ui.NavItem
 import app.wraith.client.ui.Overlays
 import app.wraith.client.ui.PURPOSE_RESTORE
@@ -56,7 +58,9 @@ import app.wraith.client.ui.ServersScreen
 import app.wraith.client.ui.SettingsScreen
 import app.wraith.client.ui.StatsScreen
 import app.wraith.client.ui.WraithTheme
+import app.wraith.client.ui.liquidGlassSource
 import app.wraith.client.ui.palette
+import app.wraith.client.ui.rememberLiquidGlassBackdrop
 import java.io.File
 
 class MainActivity : ComponentActivity(), Host {
@@ -153,48 +157,60 @@ private fun App(m: AppModel, scanner: @Composable () -> Unit) {
     }
     WraithTheme(palette(accent, settings.optBoolean("amoled"))) {
         BackHandler(m.inSettings || m.tab != 0 || m.pages.isNotEmpty()) { m.back() }
-        Box(Modifier.fillMaxSize()) {
-            val dim = settings.optDouble("bgDim", 0.35).toFloat()
-            val blur = settings.optDouble("bgBlur", 0.0).toFloat()
-            when (val mode = m.backgroundMode(settings)) {
-                "space" -> app.wraith.client.ui.Space(status.state == Tunnel.CONNECTED)
-                "matrix" -> {
-                    Box(Modifier.fillMaxSize().background(Color.Black))
-                    app.wraith.client.ui.MatrixRain(accent, status.state == Tunnel.CONNECTED)
-                }
-                "video" -> app.wraith.client.ui.VideoBackground(m, dim)
-                "rain", "snow" -> {
-                    Box(Modifier.fillMaxSize().background(Color.Black))
-                    when (settings.optString("weatherWallpaper")) {
-                        "photo" -> m.photo?.let { app.wraith.client.ui.PhotoBackdrop(it, blur, dim) }
-                        "video" -> if (m.hasVideo) app.wraith.client.ui.VideoBackground(m, dim)
+        val backgroundMode = m.backgroundMode(settings)
+        val weatherVideo = backgroundMode in setOf("rain", "snow") &&
+            settings.optString("weatherWallpaper") == "video"
+        val glassBackdrop = rememberLiquidGlassBackdrop()
+        // Real backdrop capture is available on every screen. A TextureView video is not part of
+        // the Compose graphics layer, so video modes keep the legacy opaque surface.
+        val glassActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            backgroundMode != "video" && !weatherVideo
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides glassBackdrop.takeIf { glassActive }) {
+            Box(Modifier.fillMaxSize()) {
+                val dim = settings.optDouble("bgDim", 0.35).toFloat()
+                val blur = settings.optDouble("bgBlur", 0.0).toFloat()
+                Box(Modifier.fillMaxSize().then(if (glassActive) Modifier.liquidGlassSource(glassBackdrop) else Modifier)) {
+                    when (backgroundMode) {
+                        "space" -> app.wraith.client.ui.Space(status.state == Tunnel.CONNECTED)
+                        "matrix" -> {
+                            Box(Modifier.fillMaxSize().background(Color.Black))
+                            app.wraith.client.ui.MatrixRain(accent, status.state == Tunnel.CONNECTED)
+                        }
+                        "video" -> app.wraith.client.ui.VideoBackground(m, dim)
+                        "rain", "snow" -> {
+                            Box(Modifier.fillMaxSize().background(Color.Black))
+                            when (settings.optString("weatherWallpaper")) {
+                                "photo" -> m.photo?.let { app.wraith.client.ui.PhotoBackdrop(it, blur, dim) }
+                                "video" -> if (m.hasVideo) app.wraith.client.ui.VideoBackground(m, dim)
+                            }
+                            if (status.state == Tunnel.CONNECTED) app.wraith.client.ui.Precipitation(snow = backgroundMode == "snow")
+                        }
+                        else -> Backdrop(m.photo.takeIf { backgroundMode == "photo" }, blur, dim, status.state)
                     }
-                    if (status.state == Tunnel.CONNECTED) app.wraith.client.ui.Precipitation(snow = mode == "snow")
                 }
-                else -> Backdrop(m.photo.takeIf { mode == "photo" }, blur, dim, status.state)
-            }
-            val screen = if (m.inSettings) 10 + m.pages.size else m.tab
-            AnimatedContent(screen, transitionSpec = {
-                val forward = targetState > initialState
-                (fadeIn(tween(260)) + slideInHorizontally(tween(320)) { w -> if (forward) w / 8 else -w / 8 }) togetherWith
-                    (fadeOut(tween(180)) + slideOutHorizontally(tween(320)) { w -> if (forward) -w / 10 else w / 10 })
-            }, label = "screen") { s ->
-                when {
-                    s >= 10 -> SettingsScreen(m)
-                    s == 1 -> ServersScreen(m)
-                    s == 2 -> StatsScreen(m)
-                    else -> HomeScreen(m)
+                val screen = if (m.inSettings) 10 + m.pages.size else m.tab
+                AnimatedContent(screen, transitionSpec = {
+                    val forward = targetState > initialState
+                    (fadeIn(tween(260)) + slideInHorizontally(tween(320)) { w -> if (forward) w / 8 else -w / 8 }) togetherWith
+                        (fadeOut(tween(180)) + slideOutHorizontally(tween(320)) { w -> if (forward) -w / 10 else w / 10 })
+                }, label = "screen") { s ->
+                    when {
+                        s >= 10 -> SettingsScreen(m)
+                        s == 1 -> ServersScreen(m)
+                        s == 2 -> StatsScreen(m)
+                        else -> HomeScreen(m)
+                    }
                 }
+                // A soft fade under the floating bar keeps scrolled content from colliding with it.
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
+                Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)) {
+                    FloatingNav(
+                        listOf(NavItem(Ic.Home, L.t("Главная", "Home")), NavItem(Ic.Globe, L.t("Серверы", "Servers")), NavItem(Ic.Bars, L.t("Статистика", "Stats"))),
+                        m.tab, m.inSettings, { m.inSettings = false; m.pages.clear(); m.tab = it }, { if (m.inSettings) { m.pages.clear() } else m.openSettings() })
+                }
+                Overlays(m)
+                scanner()
             }
-            // A soft fade under the floating bar keeps scrolled content from colliding with it.
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
-            Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)) {
-                FloatingNav(
-                    listOf(NavItem(Ic.Home, L.t("Главная", "Home")), NavItem(Ic.Globe, L.t("Серверы", "Servers")), NavItem(Ic.Bars, L.t("Статистика", "Stats"))),
-                    m.tab, m.inSettings, { m.inSettings = false; m.pages.clear(); m.tab = it }, { if (m.inSettings) { m.pages.clear() } else m.openSettings() })
-            }
-            Overlays(m)
-            scanner()
         }
     }
 }

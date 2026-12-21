@@ -124,7 +124,7 @@ fun ServersScreen(m: AppModel) {
 
 @Composable
 fun SearchField(value: String, hint: String, onChange: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).background(W.glass).border(1.dp, W.stroke, CircleShape).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).liquidGlass(CircleShape, W.glass, blurRadius = 4.dp, bevelWidth = 14.dp, glassThickness = 7.dp, tintAlpha = 0.55f).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Ic.Search, null, Modifier.size(20.dp), tint = W.muted)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)) {
@@ -223,7 +223,10 @@ private fun Announcement(m: AppModel, sub: JSONObject) {
         if (link.isNotEmpty()) button = L.t("Продлить", "Renew")
     }
     if (message.isEmpty() || message == "0") return
-    Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(18.dp)).background(color.copy(alpha = 0.14f)).border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(18.dp)).padding(14.dp),
+    val announcementShape = RoundedCornerShape(18.dp)
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(announcementShape)
+        .liquidGlass(announcementShape, color.copy(alpha = 0.20f), blurRadius = 4.dp, bevelWidth = 14.dp, glassThickness = 7.dp, tintAlpha = 0.8f)
+        .border(1.dp, color.copy(alpha = 0.3f), announcementShape).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Ic.Bell, null, Modifier.size(18.dp), tint = color)
         Spacer(Modifier.width(10.dp))
@@ -240,7 +243,10 @@ private fun ServerRow(m: AppModel, p: JSONObject, selected: Boolean) {
     val bg by animateColorAsState(if (selected) W.accentSoft else W.glass, label = "bg")
     val edge by animateColorAsState(if (selected) W.accent.copy(alpha = 0.6f) else W.stroke, label = "edge")
     val shape = RoundedCornerShape(22.dp)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(shape).background(bg).border(1.dp, edge, shape)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(shape)
+        .liquidGlass(shape, bg, blurRadius = 4.dp, bevelWidth = 14.dp, glassThickness = 7.dp,
+            tintAlpha = if (selected) 1f else 0.55f, highlight = if (selected) 0f else 1f)
+        .then(if (selected) Modifier.border(1.dp, edge, shape) else Modifier)
         .combinedClickable(onClick = { m.select(p) }, onLongClick = { serverSheet(m, p) }).padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         FlagBadge(PingInfo.countryCode(name), if (p.optBoolean("favorite")) "★" else PingInfo.firstEmoji(name).ifEmpty { name.take(1).uppercase() }, 42.dp, selected)

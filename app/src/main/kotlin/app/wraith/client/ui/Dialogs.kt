@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -88,7 +89,9 @@ fun Overlays(m: AppModel) {
     LaunchedEffect(msg) { if (msg != null) { delay(3800); if (m.message == msg) m.message = null } }
     Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 96.dp), contentAlignment = Alignment.BottomCenter) {
         AnimatedVisibility(msg != null || m.busy != null, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
-            Row(Modifier.clip(RoundedCornerShape(20.dp)).background(W.glassHigh).border(1.dp, W.stroke, RoundedCornerShape(20.dp)).clickable { m.message = null }.padding(horizontal = 18.dp, vertical = 14.dp),
+            val shape = RoundedCornerShape(20.dp)
+            Row(Modifier.clip(shape).liquidGlass(shape, W.glassHigh, blurRadius = 5.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = 0.65f)
+                .clickable { m.message = null }.padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (m.busy != null) { CircularProgressIndicator(Modifier.size(18.dp), color = W.accent, strokeWidth = 2.dp); Spacer(Modifier.width(12.dp)) }
                 Text(m.busy ?: msg.orEmpty(), color = W.text, style = MaterialTheme.typography.bodyMedium, maxLines = 4)
@@ -97,14 +100,14 @@ fun Overlays(m: AppModel) {
     }
 
     m.confirm?.let { c ->
-        AlertDialog(onDismissRequest = { m.confirm = null }, containerColor = W.glassHigh.copy(alpha = 1f),
+        GlassAlertDialog(onDismissRequest = { m.confirm = null },
             title = { Text(c.title, color = W.text) }, text = { Text(c.text, color = W.muted) },
             confirmButton = { TextButton({ m.confirm = null; try { c.run() } catch (e: Exception) { m.error(e) } }) { Text(c.action, color = if (c.danger) W.bad else W.accent) } },
             dismissButton = { TextButton({ m.confirm = null }) { Text(L.t("Отмена", "Cancel"), color = W.muted) } })
     }
 
     m.info?.let { (title, text) ->
-        AlertDialog(onDismissRequest = { m.info = null }, containerColor = Color(0xFF1B1822),
+        GlassAlertDialog(onDismissRequest = { m.info = null },
             title = { Text(title, color = W.text) },
             text = { SelectionContainer { Text(text, Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), color = W.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace) } },
             confirmButton = { TextButton({ m.info = null }) { Text(L.t("Готово", "Done"), color = W.accent) } },
@@ -114,7 +117,7 @@ fun Overlays(m: AppModel) {
     m.input?.let { spec -> InputDialog(m, spec) }
 
     m.choice?.let { c ->
-        ModalBottomSheet({ m.choice = null }, sheetState = rememberModalBottomSheetState(true), containerColor = Color(0xFF17151D)) {
+        GlassSheet({ m.choice = null }) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
                 Text(c.title, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = W.text, style = MaterialTheme.typography.titleLarge)
                 c.labels.forEachIndexed { i, label ->
@@ -129,7 +132,7 @@ fun Overlays(m: AppModel) {
     }
 
     m.sheet?.let { sh ->
-        ModalBottomSheet({ m.sheet = null }, sheetState = rememberModalBottomSheetState(true), containerColor = Color(0xFF17151D)) {
+        GlassSheet({ m.sheet = null }) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
                 Text(sh.title, Modifier.padding(horizontal = 24.dp), color = W.text, style = MaterialTheme.typography.titleLarge, maxLines = 2)
                 if (sh.subtitle.isNotEmpty()) Text(sh.subtitle, Modifier.padding(horizontal = 24.dp), color = W.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
@@ -159,14 +162,14 @@ fun Overlays(m: AppModel) {
                 Bitmap.createBitmap(pixels, side, side, Bitmap.Config.RGB_565).asImageBitmap()
             } catch (_: Exception) { null }
         }
-        AlertDialog(onDismissRequest = { m.qr = null }, containerColor = Color(0xFF1B1822),
+        GlassAlertDialog(onDismissRequest = { m.qr = null },
             title = { Text(L.t("QR-код", "QR code"), color = W.text) },
             text = { if (bitmap != null) Image(bitmap, null, Modifier.fillMaxWidth().aspectRatio(1f), filterQuality = FilterQuality.None) else Text(L.t("Конфигурация слишком большая для QR. Скопируйте её текстом.", "The configuration is too large for a QR code. Copy it as text."), color = W.muted) },
             confirmButton = { TextButton({ m.qr = null }) { Text(L.t("Готово", "Done"), color = W.accent) } })
     }
 
     m.update?.let { r ->
-        AlertDialog(onDismissRequest = { m.update = null }, containerColor = Color(0xFF1B1822),
+        GlassAlertDialog(onDismissRequest = { m.update = null },
             title = { Text(L.t("Доступна версия ", "Version available: ") + r.name, color = W.text) },
             text = { Text(r.notes.ifEmpty { L.t("Новая версия Wraith.", "A new Wraith version.") }, Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), color = W.muted) },
             confirmButton = { TextButton({ m.downloadUpdate(r) }) { Text(L.t("Обновить", "Update"), color = W.accent) } },
@@ -175,14 +178,16 @@ fun Overlays(m: AppModel) {
 
     m.download?.let { (done, total) ->
         Dialog({}, DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
-            Glass(Modifier.fillMaxWidth(), RoundedCornerShape(28.dp), Color(0xFF1B1822)) {
-                Column(Modifier.padding(24.dp)) {
-                    Text(L.t("Загрузка обновления", "Downloading the update"), color = W.text, style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.height(16.dp))
-                    if (total > 0) LinearProgressIndicator({ (done.toFloat() / total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = W.accent, trackColor = W.glass)
-                    else LinearProgressIndicator(Modifier.fillMaxWidth(), color = W.accent, trackColor = W.glass)
-                    Spacer(Modifier.height(10.dp))
-                    Text(formatBytes(done) + if (total > 0) L.t(" из ", " of ") + formatBytes(total) else "", color = W.muted, style = MaterialTheme.typography.bodySmall)
+            WithoutLiquidGlassBackdrop {
+                Glass(Modifier.fillMaxWidth(), RoundedCornerShape(28.dp), W.glassHigh) {
+                    Column(Modifier.padding(24.dp)) {
+                        Text(L.t("Загрузка обновления", "Downloading the update"), color = W.text, style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(16.dp))
+                        if (total > 0) LinearProgressIndicator({ (done.toFloat() / total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = W.accent, trackColor = W.glass)
+                        else LinearProgressIndicator(Modifier.fillMaxWidth(), color = W.accent, trackColor = W.glass)
+                        Spacer(Modifier.height(10.dp))
+                        Text(formatBytes(done) + if (total > 0) L.t(" из ", " of ") + formatBytes(total) else "", color = W.muted, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -190,14 +195,65 @@ fun Overlays(m: AppModel) {
 }
 
 @Composable
+private fun GlassAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    title: @Composable (() -> Unit)? = null,
+    text: @Composable (() -> Unit)? = null,
+    dismissButton: @Composable (() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(30.dp)
+    WithoutLiquidGlassBackdrop {
+        AlertDialog(
+            onDismissRequest = onDismissRequest,
+            confirmButton = confirmButton,
+            modifier = Modifier.clip(shape).glassOverlay(shape, W.glassHigh, tintAlpha = 0.86f),
+            dismissButton = dismissButton,
+            title = title,
+            text = text,
+            shape = shape,
+            containerColor = Color.Transparent,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GlassSheet(
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+    WithoutLiquidGlassBackdrop {
+        ModalBottomSheet(
+            onDismissRequest = onDismissRequest,
+            sheetState = rememberModalBottomSheetState(true),
+            shape = shape,
+            containerColor = Color.Transparent,
+            scrimColor = Color.Black.copy(alpha = 0.42f),
+            dragHandle = null,
+        ) {
+            Column(Modifier.fillMaxWidth().clip(shape).glassOverlay(shape, W.glassHigh, tintAlpha = 0.86f)) {
+                Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.35f)))
+                }
+                content()
+            }
+        }
+    }
+}
+
+@Composable
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(focusedBorderColor = W.accent, unfocusedBorderColor = Color(0xFF3A3644), cursorColor = W.accent,
-    focusedTextColor = W.text, unfocusedTextColor = W.text, focusedLabelColor = W.accent, unfocusedLabelColor = W.muted)
+    focusedTextColor = W.text, unfocusedTextColor = W.text, focusedLabelColor = W.accent, unfocusedLabelColor = W.muted,
+    focusedContainerColor = Color.White.copy(alpha = 0.05f), unfocusedContainerColor = Color.White.copy(alpha = 0.03f),
+    focusedPlaceholderColor = W.faint, unfocusedPlaceholderColor = W.faint)
 
 @Composable
 private fun InputDialog(m: AppModel, spec: Input) {
     var value by remember(spec) { mutableStateOf(spec.value) }
     var error by remember(spec) { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = { m.input = null }, containerColor = Color(0xFF1B1822),
+    GlassAlertDialog(onDismissRequest = { m.input = null },
         title = { Text(spec.title, color = W.text, style = MaterialTheme.typography.titleMedium) },
         text = {
             OutlinedTextField(value, { value = it; error = null }, Modifier.fillMaxWidth().then(if (spec.multiline) Modifier.heightIn(min = 140.dp) else Modifier),
@@ -211,7 +267,7 @@ private fun InputDialog(m: AppModel, spec: Input) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ImportSheet(m: AppModel, text: String) {
-    ModalBottomSheet({ m.importText = null }, sheetState = rememberModalBottomSheetState(true), containerColor = Color(0xFF17151D)) {
+    GlassSheet({ m.importText = null }) {
         val focus = LocalFocusManager.current
         Column(Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
             Text(L.t("Новое подключение", "New connection"), color = W.text, style = MaterialTheme.typography.titleLarge)
@@ -240,20 +296,22 @@ private fun EditorDialog(m: AppModel, e: Editor) {
     var value by remember(e) { mutableStateOf(e.value) }
     var error by remember(e) { mutableStateOf<String?>(null) }
     Dialog({ m.editor = null }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Column(Modifier.fillMaxSize().background(W.bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBtn(Ic.Back, L.t("Назад", "Back")) { m.editor = null }
-                Spacer(Modifier.width(12.dp))
-                Text(e.title, Modifier.weight(1f), color = W.text, style = MaterialTheme.typography.titleLarge, maxLines = 2)
-            }
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(value, { value = it; error = null }, Modifier.fillMaxWidth().weight(1f), isError = error != null,
-                supportingText = error?.let { { Text(it, color = W.bad) } }, colors = fieldColors(), shape = RoundedCornerShape(18.dp),
-                textStyle = TextStyle(fontSize = 12.sp, fontFamily = FontFamily.Monospace))
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Pill(L.t("Отмена", "Cancel"), modifier = Modifier.weight(1f)) { m.editor = null }
-                Pill(L.t("Сохранить", "Save"), Ic.Check, filled = true, modifier = Modifier.weight(1f)) { try { e.save(value.trim()); m.editor = null } catch (ex: Exception) { error = ex.safe() } }
+        WithoutLiquidGlassBackdrop {
+            Column(Modifier.fillMaxSize().background(W.bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBtn(Ic.Back, L.t("Назад", "Back")) { m.editor = null }
+                    Spacer(Modifier.width(12.dp))
+                    Text(e.title, Modifier.weight(1f), color = W.text, style = MaterialTheme.typography.titleLarge, maxLines = 2)
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(value, { value = it; error = null }, Modifier.fillMaxWidth().weight(1f), isError = error != null,
+                    supportingText = error?.let { { Text(it, color = W.bad) } }, colors = fieldColors(), shape = RoundedCornerShape(18.dp),
+                    textStyle = TextStyle(fontSize = 12.sp, fontFamily = FontFamily.Monospace))
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Pill(L.t("Отмена", "Cancel"), modifier = Modifier.weight(1f)) { m.editor = null }
+                    Pill(L.t("Сохранить", "Save"), Ic.Check, filled = true, modifier = Modifier.weight(1f)) { try { e.save(value.trim()); m.editor = null } catch (ex: Exception) { error = ex.safe() } }
+                }
             }
         }
     }
@@ -267,7 +325,7 @@ private fun RuleDialog(m: AppModel, index: Int, original: org.json.JSONObject?) 
     var kind by remember { mutableStateOf(original?.optString("kind")?.takeIf { it in RoutingConfig.KINDS } ?: "domain_suffix") }
     var action by remember { mutableStateOf(original?.optString("action", "proxy") ?: "proxy") }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = { m.ruleEdit = null }, containerColor = Color(0xFF1B1822),
+    GlassAlertDialog(onDismissRequest = { m.ruleEdit = null },
         title = { Text(if (original == null) L.t("Новое правило", "New rule") else L.t("Правило", "Rule"), color = W.text) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -298,6 +356,9 @@ private fun RuleDialog(m: AppModel, index: Int, original: org.json.JSONObject?) 
 
 @Composable
 private fun Tag(text: String, on: Boolean, onClick: () -> Unit) {
-    Text(text, Modifier.clip(CircleShape).background(if (on) W.accent else W.glass).border(1.dp, if (on) Color.Transparent else W.stroke, CircleShape).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+    Text(text, Modifier.clip(CircleShape)
+        .liquidGlass(CircleShape, if (on) W.accent else W.glass, blurRadius = 3.dp, bevelWidth = 9.dp, glassThickness = 5.dp,
+            tintAlpha = if (on) 0.85f else 0.55f)
+        .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
         color = if (on) W.onAccent else W.text, style = MaterialTheme.typography.labelMedium)
 }

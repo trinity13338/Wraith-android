@@ -94,18 +94,20 @@ import kotlin.math.sin
 /** Translucent dark surface with a hairline edge: readable over any photo. */
 @Composable
 fun Glass(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(28.dp), color: Color = W.glass, content: @Composable BoxScope.() -> Unit) {
-    Box(modifier.clip(shape).background(color).border(1.dp, W.stroke, shape), content = content)
+    Box(modifier.clip(shape).liquidGlass(shape, color), content = content)
 }
 
 @Composable
 fun GlassColumn(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(28.dp), padding: Dp = 0.dp, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.clip(shape).background(W.glass).border(1.dp, W.stroke, shape).padding(padding), content = content)
+    Column(modifier.clip(shape).liquidGlass(shape, W.glass).padding(padding), content = content)
 }
 
 /** Status chip of the home screen: optional icon or live dot, then one line of text that never wraps. */
 @Composable
 fun Chip(text: String, icon: ImageVector? = null, dot: Color? = null, pulse: Boolean = false, tint: Color = W.text, modifier: Modifier = Modifier, compact: Boolean = false) {
-    Row(modifier.clip(RoundedCornerShape(14.dp)).background(W.glass).border(1.dp, W.stroke, RoundedCornerShape(14.dp)).padding(horizontal = if (compact) 6.dp else 12.dp, vertical = if (compact) 6.dp else 8.dp),
+    val shape = RoundedCornerShape(14.dp)
+    Row(modifier.clip(shape).liquidGlass(shape, W.glass, blurRadius = 3.dp, bevelWidth = 9.dp, glassThickness = 5.dp, tintAlpha = 0.5f)
+        .padding(horizontal = if (compact) 6.dp else 12.dp, vertical = if (compact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         if (dot != null) {
             val t = rememberInfiniteTransition(label = "dot")
@@ -167,7 +169,8 @@ fun Divider() { Box(Modifier.fillMaxWidth().padding(start = 68.dp).height(1.dp).
 
 @Composable
 fun IconBtn(icon: ImageVector, description: String, tint: Color = W.text, background: Color = W.glass, size: Dp = 44.dp, onClick: () -> Unit) {
-    Box(Modifier.size(size).clip(CircleShape).background(background).border(1.dp, W.stroke, CircleShape).clickable(onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).clip(CircleShape).liquidGlass(CircleShape, background, blurRadius = 3.dp, bevelWidth = 10.dp, glassThickness = 5.dp, tintAlpha = 0.5f)
+        .clickable(onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, description, Modifier.size(size * 0.48f), tint = tint)
     }
 }
@@ -179,7 +182,8 @@ fun Pill(text: String, icon: ImageVector? = null, filled: Boolean = false, modif
     val pressed by src.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = 0.5f), label = "s")
     androidx.compose.foundation.layout.Row(
-        modifier.scale(scale).heightIn(min = 52.dp).clip(CircleShape).background(if (filled) W.accent else W.glass).border(1.dp, if (filled) Color.Transparent else W.stroke, CircleShape)
+        modifier.scale(scale).heightIn(min = 52.dp).clip(CircleShape)
+            .liquidGlass(CircleShape, if (filled) W.accent else W.glass, blurRadius = 4.dp, bevelWidth = 12.dp, glassThickness = 6.dp, tintAlpha = if (filled) 0.8f else 0.55f)
             .clickable(src, null, enabled = enabled, onClick = onClick).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
@@ -285,8 +289,8 @@ fun ConnectButton(state: Int, enabled: Boolean, rxRate: Long, txRate: Long, modi
     }
     val label = when { on -> L.t("Отключиться", "Disconnect"); busy -> L.t("Подключение…", "Connecting…"); else -> L.t("Подключиться", "Connect") }
     Box(
-        modifier.fillMaxWidth().height(80.dp).scale(scale).clip(CircleShape).background(fill)
-            .border(1.dp, if (on || busy) Color.Transparent else W.stroke, CircleShape)
+        modifier.fillMaxWidth().height(80.dp).scale(scale).clip(CircleShape)
+            .liquidGlass(CircleShape, fill, blurRadius = 7.dp, bevelWidth = 18.dp, glassThickness = 10.dp, tintAlpha = if (on) 0.78f else 0.55f)
             .semantics { contentDescription = label; role = Role.Button }
             .clickable(src, null, enabled = enabled) {
                 if (Build.VERSION.SDK_INT >= 30) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) else view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -323,7 +327,7 @@ data class NavItem(val icon: ImageVector, val label: String)
 fun FloatingNav(items: List<NavItem>, selected: Int, settingsSelected: Boolean, onSelect: (Int) -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
     androidx.compose.foundation.layout.Row(modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.layout.Row(
-            Modifier.weight(1f).height(66.dp).clip(CircleShape).background(W.glassHigh).border(1.dp, W.stroke, CircleShape).padding(7.dp),
+            Modifier.weight(1f).height(66.dp).clip(CircleShape).liquidGlass(CircleShape, W.glassHigh, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = 0.5f).padding(7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             items.forEachIndexed { i, item ->
@@ -341,7 +345,8 @@ fun FloatingNav(items: List<NavItem>, selected: Int, settingsSelected: Boolean, 
             }
         }
         Spacer(Modifier.width(12.dp))
-        Box(Modifier.size(66.dp).clip(CircleShape).background(if (settingsSelected) W.accent else W.glassHigh).border(1.dp, W.stroke, CircleShape).clickable(onClick = onSettings), contentAlignment = Alignment.Center) {
+        val settingsColor = if (settingsSelected) W.accent else W.glassHigh
+        Box(Modifier.size(66.dp).clip(CircleShape).liquidGlass(CircleShape, settingsColor, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = if (settingsSelected) 0.8f else 0.5f).clickable(onClick = onSettings), contentAlignment = Alignment.Center) {
             Icon(Ic.Settings, L.t("Настройки", "Settings"), Modifier.size(24.dp), tint = if (settingsSelected) W.onAccent else W.muted)
         }
     }

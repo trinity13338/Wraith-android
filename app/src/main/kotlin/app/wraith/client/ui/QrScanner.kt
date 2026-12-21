@@ -110,48 +110,50 @@ internal fun QrScanner(activity: Activity, onClose: () -> Unit, onResult: (Strin
     Dialog(onDismissRequest = onClose, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn
     )) {
-        Column(Modifier.fillMaxSize().background(W.bg).safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconBtn(Ic.Close, L.t("Закрыть", "Close"), onClick = onClose)
-                Text(L.t("Сканировать QR-код", "Scan QR code"), Modifier.weight(1f).padding(horizontal = 12.dp), color = W.text, style = MaterialTheme.typography.titleMedium)
-                if (camera && hasFlash) IconBtn(Ic.Bolt, if (torch) L.t("Выключить фонарик", "Turn flash off") else L.t("Включить фонарик", "Turn flash on"),
-                    tint = if (torch) W.onAccent else W.text, background = if (torch) W.accent else W.glass) { torch = !torch }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                when {
-                    busy -> CircularProgressIndicator(color = W.accent)
-                    camera -> QrCamera(torch, onError = { cameraFailed = true; torch = false }, onRead = ::accept)
-                    else -> Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text(when {
-                            !hasCamera -> L.t("Выберите изображение с QR-кодом.", "Choose an image with a QR code.")
-                            cameraFailed -> L.t("Камера недоступна. Закройте другие приложения, использующие камеру.", "Camera unavailable. Close other apps that use the camera.")
-                            else -> L.t("Для сканирования нужен доступ к камере. Можно выбрать фото без этого разрешения.", "Allow camera access to scan a code, or pick a photo without granting access.")
-                        }, color = W.muted, textAlign = TextAlign.Center)
-                        if (hasCamera) Pill(when {
-                            allowed -> L.t("Повторить", "Retry")
-                            openSettings -> L.t("Открыть настройки", "Open settings")
-                            else -> L.t("Включить камеру", "Enable camera")
-                        }, Ic.Qr, filled = true) {
-                            cameraFailed = false
-                            error = null
-                            if (!allowed) {
-                                if (openSettings) activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
-                                else permission.launch(Manifest.permission.CAMERA)
+        WithoutLiquidGlassBackdrop {
+            Column(Modifier.fillMaxSize().background(W.bg).safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconBtn(Ic.Close, L.t("Закрыть", "Close"), onClick = onClose)
+                    Text(L.t("Сканировать QR-код", "Scan QR code"), Modifier.weight(1f).padding(horizontal = 12.dp), color = W.text, style = MaterialTheme.typography.titleMedium)
+                    if (camera && hasFlash) IconBtn(Ic.Bolt, if (torch) L.t("Выключить фонарик", "Turn flash off") else L.t("Включить фонарик", "Turn flash on"),
+                        tint = if (torch) W.onAccent else W.text, background = if (torch) W.accent else W.glass) { torch = !torch }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    when {
+                        busy -> CircularProgressIndicator(color = W.accent)
+                        camera -> QrCamera(torch, onError = { cameraFailed = true; torch = false }, onRead = ::accept)
+                        else -> Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Text(when {
+                                !hasCamera -> L.t("Выберите изображение с QR-кодом.", "Choose an image with a QR code.")
+                                cameraFailed -> L.t("Камера недоступна. Закройте другие приложения, использующие камеру.", "Camera unavailable. Close other apps that use the camera.")
+                                else -> L.t("Для сканирования нужен доступ к камере. Можно выбрать фото без этого разрешения.", "Allow camera access to scan a code, or pick a photo without granting access.")
+                            }, color = W.muted, textAlign = TextAlign.Center)
+                            if (hasCamera) Pill(when {
+                                allowed -> L.t("Повторить", "Retry")
+                                openSettings -> L.t("Открыть настройки", "Open settings")
+                                else -> L.t("Включить камеру", "Enable camera")
+                            }, Ic.Qr, filled = true) {
+                                cameraFailed = false
+                                error = null
+                                if (!allowed) {
+                                    if (openSettings) activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
+                                    else permission.launch(Manifest.permission.CAMERA)
+                                }
                             }
                         }
                     }
                 }
-            }
-            val hint = error ?: if (camera) L.t("Поместите QR-код сервера или подписки целиком в рамку.", "Fit the entire server or subscription QR code inside the frame.") else null
-            if (hint != null) Text(hint, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = if (error == null) W.muted else W.bad, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-            Pill(L.t("Выбрать фото", "Choose photo"), Ic.Image, modifier = Modifier.padding(vertical = 12.dp), enabled = !busy) {
-                error = null
-                picking = true
-                try { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                catch (_: Exception) {
-                    picking = false
-                    error = L.t("Не удалось открыть галерею.", "Could not open the photo picker.")
+                val hint = error ?: if (camera) L.t("Поместите QR-код сервера или подписки целиком в рамку.", "Fit the entire server or subscription QR code inside the frame.") else null
+                if (hint != null) Text(hint, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = if (error == null) W.muted else W.bad, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                Pill(L.t("Выбрать фото", "Choose photo"), Ic.Image, modifier = Modifier.padding(vertical = 12.dp), enabled = !busy) {
+                    error = null
+                    picking = true
+                    try { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                    catch (_: Exception) {
+                        picking = false
+                        error = L.t("Не удалось открыть галерею.", "Could not open the photo picker.")
+                    }
                 }
             }
         }
