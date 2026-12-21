@@ -158,10 +158,13 @@ fun Modifier.liquidGlass(
     highlight: Float = 1f,
     press: Float = 0f,
     pressTouch: Offset? = null,
+    pressGlow: Float = 1f,
+    chromaticRim: Float = 0f,
 ): Modifier {
     val backdrop = LocalLiquidGlassBackdrop.current
     if (backdrop == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-        return this.glassOverlay(shape, color, highlight = highlight, press = press, pressTouch = pressTouch)
+        return this.glassOverlay(shape, color, highlight = highlight, press = press, pressTouch = pressTouch,
+            pressGlow = pressGlow, chromaticRim = chromaticRim)
     }
     val layer = rememberGraphicsLayer()
     val cache = remember { LiquidGlassEffectCache() }
@@ -219,11 +222,12 @@ fun Modifier.liquidGlass(
             // backdrop and the shader's clearer glass face show through.
             val tintClear = 1f - 0.60f * pressAmount
             drawRect(color.copy(alpha = (color.alpha * tintAlpha * tintClear).coerceIn(0f, 1f)))
-            if (pressAmount > 0f) drawTouchGlow(pressAmount, pressTouch)
+            if (pressAmount > 0f) drawTouchGlow(pressAmount * pressGlow, pressTouch)
             drawContent()
             if (highlight > 0f) {
                 drawSpecularRim(shape, highlight * (1f + 0.75f * pressAmount))
             }
+            if (chromaticRim > 0f) drawChromaticRim(shape, highlight * chromaticRim)
         }
 }
 
@@ -240,6 +244,8 @@ fun Modifier.glassOverlay(
     highlight: Float = 1f,
     press: Float = 0f,
     pressTouch: Offset? = null,
+    pressGlow: Float = 1f,
+    chromaticRim: Float = 0f,
 ): Modifier {
     return this.drawWithContent {
         val pressAmount = press.coerceIn(0f, 1f)
@@ -255,9 +261,10 @@ fun Modifier.glassOverlay(
                 ),
             ),
         )
-        if (pressAmount > 0f) drawTouchGlow(pressAmount, pressTouch)
+        if (pressAmount > 0f) drawTouchGlow(pressAmount * pressGlow, pressTouch)
         drawContent()
         if (highlight > 0f) drawSpecularRim(shape, highlight * (1f + 0.75f * pressAmount))
+        if (chromaticRim > 0f) drawChromaticRim(shape, highlight * chromaticRim)
     }
 }
 
@@ -292,6 +299,18 @@ private fun ContentDrawScope.drawSpecularRim(shape: Shape, strength: Float) {
         end = Offset(size.width, size.height),
     )
     drawOutline(outline, rim, style = Stroke(width = 1.dp.toPx()))
+}
+
+private fun ContentDrawScope.drawChromaticRim(shape: Shape, strength: Float) {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val width = 1.4.dp.toPx()
+    val shift = 0.8.dp.toPx()
+    withTransform({ translate(left = -shift, top = 0f) }) {
+        drawOutline(outline, Color(0xFFFFC46B).copy(alpha = 0.30f * strength), style = Stroke(width = width))
+    }
+    withTransform({ translate(left = shift, top = 0f) }) {
+        drawOutline(outline, Color(0xFF69A7FF).copy(alpha = 0.28f * strength), style = Stroke(width = width))
+    }
 }
 
 private fun cornerRadii(shape: Shape, size: Size, layoutDirection: LayoutDirection, density: Density): FloatArray {

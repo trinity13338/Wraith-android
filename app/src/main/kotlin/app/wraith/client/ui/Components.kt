@@ -2,20 +2,17 @@ package app.wraith.client.ui
 
 import android.os.Build
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,15 +31,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -49,6 +50,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
@@ -69,23 +73,32 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wraith.client.Flags
 import app.wraith.client.L
 import app.wraith.client.Tunnel
+import kotlinx.coroutines.delay
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Translucent dark surface with a hairline edge: readable over any photo. */
@@ -323,42 +336,223 @@ fun ConnectButton(state: Int, enabled: Boolean, rxRate: Long, txRate: Long, modi
 
 data class NavItem(val icon: ImageVector, val label: String)
 
-/** Floating navigation: a glass pill for the main sections and a separate round settings button. */
+/** Floating navigation: a glass capsule for the main sections and a separate round settings button. */
+private val NavBarHeight = 72.dp
+private val NavBubbleGap = 6.dp
+private const val NavLensWidthSlots = 1.44f
+
 @Composable
 fun FloatingNav(items: List<NavItem>, selected: Int, settingsSelected: Boolean, onSelect: (Int) -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
-    val navSource = remember { MutableInteractionSource() }
-    val navPress = rememberGlassPress(navSource)
     val settingsSource = remember { MutableInteractionSource() }
     val settingsPress = rememberGlassPress(settingsSource)
     androidx.compose.foundation.layout.Row(modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.foundation.layout.Row(
-            Modifier.weight(1f).height(66.dp).scale(1f + 0.022f * navPress.amount).clip(CircleShape)
-                .liquidGlass(CircleShape, W.glassHigh, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = 0.5f,
-                    press = navPress.clear, pressTouch = null).padding(7.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            items.forEachIndexed { i, item ->
-                val active = i == selected && !settingsSelected
-                val bg by animateColorAsState(if (active) W.accentSoft else Color.Transparent, tween(300), label = "bg")
-                androidx.compose.foundation.layout.Row(
-                    Modifier.then(if (active) Modifier.weight(1.6f) else Modifier.weight(1f)).fillMaxSize().clip(CircleShape).background(bg)
-                        .clickable(navSource, null) { onSelect(i) },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(item.icon, item.label, Modifier.size(22.dp), tint = if (active) W.accent else W.muted)
-                    AnimatedVisibility(active, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
-                        Text(item.label, Modifier.padding(start = 9.dp), color = W.text, style = androidx.compose.material3.MaterialTheme.typography.labelLarge, maxLines = 1)
-                    }
-                }
-            }
-        }
+        LiquidNavBar(items, selected, settingsSelected, onSelect, Modifier.weight(1f).height(NavBarHeight))
         Spacer(Modifier.width(12.dp))
         val settingsColor = if (settingsSelected) W.accent else W.glassHigh
-        Box(Modifier.size(66.dp).scale(1f + 0.04f * settingsPress.amount).clip(CircleShape)
+        Box(Modifier.size(NavBarHeight).scale(1f + 0.04f * settingsPress.amount).clip(CircleShape)
             .liquidGlass(CircleShape, settingsColor, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = if (settingsSelected) 0.8f else 0.5f,
                 press = settingsPress.clear, pressTouch = settingsPress.touch)
-            .clickable(settingsSource, null, onClick = onSettings), contentAlignment = Alignment.Center) {
+            .clickable(settingsSource, null, onClickLabel = L.t("Настройки", "Settings"), role = Role.Button, onClick = onSettings),
+            contentAlignment = Alignment.Center) {
             Icon(Ic.Settings, L.t("Настройки", "Settings"), Modifier.size(24.dp), tint = if (settingsSelected) W.onAccent else W.muted)
+        }
+    }
+}
+
+/**
+ * The tab capsule. Every tab shows an icon and a label; the selected one rests in a dark pill.
+ * Holding a tab lifts that pill into a clear glass lens that can be dragged across the bar.
+ * Icons and labels stay above the lens, and release selects the tab under the lens.
+ */
+@Composable
+private fun LiquidNavBar(
+    items: List<NavItem>,
+    selected: Int,
+    settingsSelected: Boolean,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val view = LocalView.current
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    var barSize by remember { mutableStateOf(IntSize.Zero) }
+    var lifted by remember { mutableStateOf(false) }
+    var hoverIndex by remember { mutableIntStateOf(selected.coerceIn(0, maxOf(items.lastIndex, 0))) }
+    var lensTargetX by remember { mutableFloatStateOf(0f) }
+    var stretchTarget by remember { mutableFloatStateOf(0f) }
+    var dragTick by remember { mutableIntStateOf(0) }
+
+    val tabCount = items.size.coerceAtLeast(1)
+    val barWidth = barSize.width.toFloat()
+    val barHeightPx = with(density) { NavBarHeight.toPx() }
+    val gapPx = with(density) { NavBubbleGap.toPx() }
+    val slotWidth = if (barWidth > 0f) barWidth / tabCount else 0f
+    val pillWidth = (slotWidth - gapPx * 2f).coerceAtLeast(0f)
+    val pillHeight = (barHeightPx - gapPx * 2f).coerceAtLeast(0f)
+    val lensWidth = (slotWidth * NavLensWidthSlots).coerceAtLeast(0f)
+    val lensHeight = barHeightPx + with(density) { 8.dp.toPx() }
+    val selectedIndex = selected.coerceIn(0, tabCount - 1)
+    val selectedCenter = selectedIndex * slotWidth + slotWidth / 2f
+
+    val lensPresence by animateFloatAsState(
+        targetValue = if (lifted) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+        label = "navLensPresence",
+    )
+    val lensPresenceClamped = lensPresence.coerceIn(0f, 1f)
+    val lensX by animateFloatAsState(
+        targetValue = lensTargetX,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 2400f),
+        label = "navLensX",
+    )
+    val lensStretch by animateFloatAsState(
+        targetValue = stretchTarget,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "navLensStretch",
+    )
+    val pillCenter by animateFloatAsState(
+        targetValue = selectedCenter,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+        label = "navPillCenter",
+    )
+    LaunchedEffect(lifted, dragTick) {
+        if (lifted) {
+            delay(160)
+            stretchTarget = 0f
+        } else {
+            stretchTarget = 0f
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .then(modifier)
+            .onSizeChanged { barSize = it }
+            .pointerInput(barSize, items.size) {
+                if (barSize.width <= 0 || items.isEmpty()) return@pointerInput
+                val bw = barSize.width.toFloat()
+                val tabs = items.size
+                val slot = bw / tabs
+                val lensHalf = slot * NavLensWidthSlots / 2f
+                val maxLensCenter = (bw - lensHalf).coerceAtLeast(lensHalf)
+                var lastX = 0f
+                var lastTime = 0L
+                fun centerOf(index: Int) = index.toFloat() * slot + slot / 2f
+                fun indexAt(x: Float) = (x / slot).toInt().coerceIn(0, tabs - 1)
+                fun clampLensCenter(x: Float) = x.coerceIn(lensHalf, maxLensCenter)
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { start ->
+                        val index = indexAt(start.x)
+                        lifted = true
+                        hoverIndex = index
+                        lensTargetX = clampLensCenter(centerOf(index))
+                        stretchTarget = 0f
+                        lastX = start.x
+                        lastTime = 0L
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val x = change.position.x.coerceIn(0f, bw)
+                        lensTargetX = clampLensCenter(x)
+                        val index = indexAt(x)
+                        if (index != hoverIndex) {
+                            hoverIndex = index
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                        val time = change.uptimeMillis
+                        if (lastTime != 0L && time > lastTime) {
+                            val velocity = abs(x - lastX) / ((time - lastTime) / 1000f)
+                            stretchTarget = (velocity / 2600f).coerceIn(0f, 1f)
+                        }
+                        lastX = x
+                        lastTime = time
+                        dragTick++
+                    },
+                    onDragEnd = {
+                        val index = hoverIndex
+                        lensTargetX = clampLensCenter(centerOf(index))
+                        stretchTarget = 0f
+                        lifted = false
+                        latestOnSelect(index)
+                    },
+                    onDragCancel = {
+                        val index = hoverIndex
+                        lensTargetX = clampLensCenter(centerOf(index))
+                        stretchTarget = 0f
+                        lifted = false
+                        latestOnSelect(index)
+                    },
+                )
+            },
+    ) {
+        Box(
+            Modifier.matchParentSize().clip(CircleShape)
+                .liquidGlass(CircleShape, W.glassHigh, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = 0.5f),
+        )
+        if (barWidth > 0f) {
+            val restAlpha = if (settingsSelected) 0f else (1f - lensPresenceClamped)
+            val slideStretch = (abs(selectedCenter - pillCenter) / slotWidth * 0.36f).coerceIn(0f, 0.20f)
+            Box(
+                Modifier.offset { IntOffset((pillCenter - pillWidth / 2f).roundToInt(), gapPx.roundToInt()) }
+                    .size(with(density) { pillWidth.toDp() }, with(density) { pillHeight.toDp() })
+                    .graphicsLayer {
+                        alpha = restAlpha
+                        scaleX = 1f + slideStretch
+                    }
+                    .clip(CircleShape)
+                    .background(W.bg.copy(alpha = 0.62f))
+                    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent, Color.White.copy(alpha = 0.06f))), CircleShape),
+            )
+            if (lifted || lensPresenceClamped > 0.001f) {
+                Box(
+                    Modifier.offset { IntOffset((lensX - lensWidth / 2f).roundToInt(), ((barHeightPx - lensHeight) / 2f).roundToInt()) }
+                        .size(with(density) { lensWidth.toDp() }, with(density) { lensHeight.toDp() })
+                        .graphicsLayer {
+                            val swell = 0.78f + 0.22f * lensPresenceClamped
+                            scaleX = swell * (1f + 0.10f * lensStretch)
+                            scaleY = swell * (1f - 0.06f * lensStretch)
+                            alpha = lensPresenceClamped
+                        }
+                        .clip(CircleShape)
+                        .liquidGlass(
+                            CircleShape, W.glassHigh, blurRadius = 5.dp, bevelWidth = 18.dp, glassThickness = 10.dp,
+                            dispersion = 1.1f, tintAlpha = 0.20f, highlight = 1.1f,
+                            press = 1f, pressGlow = 0.35f, chromaticRim = 1f,
+                        ),
+                )
+            }
+        }
+        Row(Modifier.matchParentSize()) {
+            items.forEachIndexed { i, item ->
+                val active = i == (if (lifted) hoverIndex else if (settingsSelected) -1 else selectedIndex)
+                val iconTint by animateColorAsState(if (active) W.accent else W.muted, tween(150), label = "navIcon")
+                val labelColor by animateColorAsState(if (active) W.text else W.muted, tween(150), label = "navLabel")
+                val source = remember { MutableInteractionSource() }
+                Column(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .semantics { this.selected = i == selectedIndex && !settingsSelected }
+                        .clickable(
+                            interactionSource = source,
+                            indication = null,
+                            enabled = !lifted,
+                            onClickLabel = item.label,
+                            role = Role.Tab,
+                        ) { latestOnSelect(i) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(item.icon, null, Modifier.size(21.dp), tint = iconTint)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        item.label,
+                        color = labelColor,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, lineHeight = 13.sp, letterSpacing = 0.sp),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

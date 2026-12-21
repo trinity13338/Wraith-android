@@ -72,7 +72,7 @@ fun HomeScreen(m: AppModel) {
     val state = status.state
     val subName = sub?.optString("name").orEmpty()
 
-    // FloatingNav occupies 66 dp plus a 12 dp bottom margin above the system navigation bar.
+    // FloatingNav occupies 72 dp plus a 12 dp bottom margin above the system navigation bar.
     BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().displayCutoutPadding().padding(bottom = 90.dp)) {
         val split = maxHeight < 380.dp && maxWidth >= 400.dp && maxWidth > maxHeight
         val compact = maxHeight < 520.dp || maxWidth < 360.dp || LocalDensity.current.fontScale > 1.3f
