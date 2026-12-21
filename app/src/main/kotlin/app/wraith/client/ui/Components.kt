@@ -7,12 +7,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -26,7 +24,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -93,8 +90,8 @@ import kotlin.math.sin
 
 /** Translucent dark surface with a hairline edge: readable over any photo. */
 @Composable
-fun Glass(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(28.dp), color: Color = W.glass, content: @Composable BoxScope.() -> Unit) {
-    Box(modifier.clip(shape).liquidGlass(shape, color), content = content)
+fun Glass(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(28.dp), color: Color = W.glass, press: GlassPress = GlassPress.None, content: @Composable BoxScope.() -> Unit) {
+    Box(modifier.clip(shape).liquidGlass(shape, color, press = press.clear, pressTouch = press.touch), content = content)
 }
 
 @Composable
@@ -169,8 +166,12 @@ fun Divider() { Box(Modifier.fillMaxWidth().padding(start = 68.dp).height(1.dp).
 
 @Composable
 fun IconBtn(icon: ImageVector, description: String, tint: Color = W.text, background: Color = W.glass, size: Dp = 44.dp, onClick: () -> Unit) {
-    Box(Modifier.size(size).clip(CircleShape).liquidGlass(CircleShape, background, blurRadius = 3.dp, bevelWidth = 10.dp, glassThickness = 5.dp, tintAlpha = 0.5f)
-        .clickable(onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
+    val src = remember { MutableInteractionSource() }
+    val press = rememberGlassPress(src)
+    Box(Modifier.size(size).scale(1f + 0.045f * press.amount).clip(CircleShape)
+        .liquidGlass(CircleShape, background, blurRadius = 3.dp, bevelWidth = 10.dp, glassThickness = 5.dp, tintAlpha = 0.5f,
+            press = press.clear, pressTouch = press.touch)
+        .clickable(src, null, onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, description, Modifier.size(size * 0.48f), tint = tint)
     }
 }
@@ -179,11 +180,11 @@ fun IconBtn(icon: ImageVector, description: String, tint: Color = W.text, backgr
 @Composable
 fun Pill(text: String, icon: ImageVector? = null, filled: Boolean = false, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = 0.5f), label = "s")
+    val press = rememberGlassPress(src)
     androidx.compose.foundation.layout.Row(
-        modifier.scale(scale).heightIn(min = 52.dp).clip(CircleShape)
-            .liquidGlass(CircleShape, if (filled) W.accent else W.glass, blurRadius = 4.dp, bevelWidth = 12.dp, glassThickness = 6.dp, tintAlpha = if (filled) 0.8f else 0.55f)
+        modifier.scale(1f + 0.035f * press.amount).heightIn(min = 52.dp).clip(CircleShape)
+            .liquidGlass(CircleShape, if (filled) W.accent else W.glass, blurRadius = 4.dp, bevelWidth = 12.dp, glassThickness = 6.dp, tintAlpha = if (filled) 0.8f else 0.55f,
+                press = press.clear, pressTouch = press.touch)
             .clickable(src, null, enabled = enabled, onClick = onClick).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
@@ -268,8 +269,7 @@ fun Backdrop(photo: ImageBitmap?, blur: Float, dim: Float, state: Int) {
 fun ConnectButton(state: Int, enabled: Boolean, rxRate: Long, txRate: Long, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val view = LocalView.current
     val src = remember { MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.965f else 1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium), label = "scale")
+    val press = rememberGlassPress(src)
     val on = state == Tunnel.CONNECTED; val busy = state == Tunnel.CONNECTING || state == Tunnel.STOPPING
     val fill by animateColorAsState(when { on -> W.accent; busy -> W.accent.copy(alpha = 0.55f); else -> W.glassHigh }, tween(450), label = "fill")
     val ink by animateColorAsState(if (on || busy) W.onAccent else W.accent, tween(450), label = "ink")
@@ -289,8 +289,9 @@ fun ConnectButton(state: Int, enabled: Boolean, rxRate: Long, txRate: Long, modi
     }
     val label = when { on -> L.t("Отключиться", "Disconnect"); busy -> L.t("Подключение…", "Connecting…"); else -> L.t("Подключиться", "Connect") }
     Box(
-        modifier.fillMaxWidth().height(80.dp).scale(scale).clip(CircleShape)
-            .liquidGlass(CircleShape, fill, blurRadius = 7.dp, bevelWidth = 18.dp, glassThickness = 10.dp, tintAlpha = if (on) 0.78f else 0.55f)
+        modifier.fillMaxWidth().height(80.dp).scale(1f + 0.025f * press.amount).clip(CircleShape)
+            .liquidGlass(CircleShape, fill, blurRadius = 7.dp, bevelWidth = 18.dp, glassThickness = 10.dp, tintAlpha = if (on) 0.78f else 0.55f,
+                press = press.clear, pressTouch = press.touch)
             .semantics { contentDescription = label; role = Role.Button }
             .clickable(src, null, enabled = enabled) {
                 if (Build.VERSION.SDK_INT >= 30) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) else view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -325,16 +326,23 @@ data class NavItem(val icon: ImageVector, val label: String)
 /** Floating navigation: a glass pill for the main sections and a separate round settings button. */
 @Composable
 fun FloatingNav(items: List<NavItem>, selected: Int, settingsSelected: Boolean, onSelect: (Int) -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+    val navSource = remember { MutableInteractionSource() }
+    val navPress = rememberGlassPress(navSource)
+    val settingsSource = remember { MutableInteractionSource() }
+    val settingsPress = rememberGlassPress(settingsSource)
     androidx.compose.foundation.layout.Row(modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.layout.Row(
-            Modifier.weight(1f).height(66.dp).clip(CircleShape).liquidGlass(CircleShape, W.glassHigh, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = 0.5f).padding(7.dp),
+            Modifier.weight(1f).height(66.dp).scale(1f + 0.022f * navPress.amount).clip(CircleShape)
+                .liquidGlass(CircleShape, W.glassHigh, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = 0.5f,
+                    press = navPress.clear, pressTouch = null).padding(7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             items.forEachIndexed { i, item ->
                 val active = i == selected && !settingsSelected
                 val bg by animateColorAsState(if (active) W.accentSoft else Color.Transparent, tween(300), label = "bg")
                 androidx.compose.foundation.layout.Row(
-                    Modifier.then(if (active) Modifier.weight(1.6f) else Modifier.weight(1f)).fillMaxSize().clip(CircleShape).background(bg).clickable { onSelect(i) },
+                    Modifier.then(if (active) Modifier.weight(1.6f) else Modifier.weight(1f)).fillMaxSize().clip(CircleShape).background(bg)
+                        .clickable(navSource, null) { onSelect(i) },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
                 ) {
                     Icon(item.icon, item.label, Modifier.size(22.dp), tint = if (active) W.accent else W.muted)
@@ -346,7 +354,10 @@ fun FloatingNav(items: List<NavItem>, selected: Int, settingsSelected: Boolean, 
         }
         Spacer(Modifier.width(12.dp))
         val settingsColor = if (settingsSelected) W.accent else W.glassHigh
-        Box(Modifier.size(66.dp).clip(CircleShape).liquidGlass(CircleShape, settingsColor, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = if (settingsSelected) 0.8f else 0.5f).clickable(onClick = onSettings), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(66.dp).scale(1f + 0.04f * settingsPress.amount).clip(CircleShape)
+            .liquidGlass(CircleShape, settingsColor, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = if (settingsSelected) 0.8f else 0.5f,
+                press = settingsPress.clear, pressTouch = settingsPress.touch)
+            .clickable(settingsSource, null, onClick = onSettings), contentAlignment = Alignment.Center) {
             Icon(Ic.Settings, L.t("Настройки", "Settings"), Modifier.size(24.dp), tint = if (settingsSelected) W.onAccent else W.muted)
         }
     }

@@ -2,6 +2,7 @@ package app.wraith.client.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -179,7 +181,10 @@ private fun HomeStatus(m: AppModel, status: TunnelStatus, shown: Boolean, compac
 @Composable
 private fun ServerCard(m: AppModel, selected: org.json.JSONObject?, subName: String, compact: Boolean, modifier: Modifier) {
     val badge = if (compact) 44.dp else 52.dp
-    Glass(modifier.fillMaxWidth().clickable { if (selected == null) m.importText = "" else m.tab = 1 }, RoundedCornerShape(26.dp)) {
+    val source = remember { MutableInteractionSource() }
+    val press = rememberGlassPress(source)
+    Glass(modifier.fillMaxWidth().scale(1f + 0.02f * press.amount).clickable(source, null) { if (selected == null) m.importText = "" else m.tab = 1 },
+        RoundedCornerShape(26.dp), press = press) {
         Row(Modifier.padding(if (compact) 10.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selected == null) {
                 Box(Modifier.size(badge), contentAlignment = Alignment.Center) { Icon(Ic.Plus, null, Modifier.size(26.dp), tint = W.accent) }

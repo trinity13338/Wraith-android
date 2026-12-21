@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
@@ -90,8 +92,12 @@ fun Overlays(m: AppModel) {
     Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 96.dp), contentAlignment = Alignment.BottomCenter) {
         AnimatedVisibility(msg != null || m.busy != null, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
             val shape = RoundedCornerShape(20.dp)
-            Row(Modifier.clip(shape).liquidGlass(shape, W.glassHigh, blurRadius = 5.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = 0.65f)
-                .clickable { m.message = null }.padding(horizontal = 18.dp, vertical = 14.dp),
+            val source = remember { MutableInteractionSource() }
+            val press = rememberGlassPress(source)
+            Row(Modifier.scale(1f + 0.02f * press.amount).clip(shape)
+                .liquidGlass(shape, W.glassHigh, blurRadius = 5.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = 0.65f,
+                    press = press.clear, pressTouch = press.touch)
+                .clickable(source, null) { m.message = null }.padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (m.busy != null) { CircularProgressIndicator(Modifier.size(18.dp), color = W.accent, strokeWidth = 2.dp); Spacer(Modifier.width(12.dp)) }
                 Text(m.busy ?: msg.orEmpty(), color = W.text, style = MaterialTheme.typography.bodyMedium, maxLines = 4)
@@ -356,9 +362,11 @@ private fun RuleDialog(m: AppModel, index: Int, original: org.json.JSONObject?) 
 
 @Composable
 private fun Tag(text: String, on: Boolean, onClick: () -> Unit) {
-    Text(text, Modifier.clip(CircleShape)
+    val source = remember { MutableInteractionSource() }
+    val press = rememberGlassPress(source)
+    Text(text, Modifier.scale(1f + 0.04f * press.amount).clip(CircleShape)
         .liquidGlass(CircleShape, if (on) W.accent else W.glass, blurRadius = 3.dp, bevelWidth = 9.dp, glassThickness = 5.dp,
-            tintAlpha = if (on) 0.85f else 0.55f)
-        .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+            tintAlpha = if (on) 0.85f else 0.55f, press = press.clear, pressTouch = press.touch)
+        .clickable(source, null, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
         color = if (on) W.onAccent else W.text, style = MaterialTheme.typography.labelMedium)
 }

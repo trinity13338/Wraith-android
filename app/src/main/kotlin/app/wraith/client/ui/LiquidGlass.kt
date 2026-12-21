@@ -6,9 +6,15 @@ import android.graphics.Shader
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +68,46 @@ fun rememberLiquidGlassBackdrop(): LiquidGlassBackdrop {
 
 val LocalLiquidGlassBackdrop = staticCompositionLocalOf<LiquidGlassBackdrop?> { null }
 
+/**
+ * Interactive state of a glass surface. [amount] follows the press with a spring (it can
+ * overshoot slightly for the swell); use [clear] for the clamped 0..1 transparency/bloom amount.
+ * [touch] is the last press position in the surface's local coordinates.
+ */
+@Stable
+data class GlassPress(
+    val amount: Float = 0f,
+    val touch: Offset? = null,
+) {
+    val clear: Float get() = amount.coerceIn(0f, 1f)
+
+    companion object {
+        val None = GlassPress()
+    }
+}
+
+@Composable
+fun rememberGlassPress(source: InteractionSource): GlassPress {
+    var pressed by remember { mutableStateOf(false) }
+    var touch by remember { mutableStateOf<Offset?>(null) }
+    LaunchedEffect(source) {
+        source.interactions.collect { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> {
+                    pressed = true
+                    touch = interaction.pressPosition
+                }
+                is PressInteraction.Release, is PressInteraction.Cancel -> pressed = false
+            }
+        }
+    }
+    val amount by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "glassPress",
+    )
+    return GlassPress(amount, touch)
+}
+
 /** Use inside a dialog/sheet window where the main-window backdrop cannot be sampled. */
 @Composable
 fun WithoutLiquidGlassBackdrop(content: @Composable () -> Unit) {
@@ -110,10 +156,12 @@ fun Modifier.liquidGlass(
     dispersion: Float = 0.6f,
     tintAlpha: Float = 0.55f,
     highlight: Float = 1f,
+    press: Float = 0f,
+    pressTouch: Offset? = null,
 ): Modifier {
     val backdrop = LocalLiquidGlassBackdrop.current
     if (backdrop == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-        return this.glassOverlay(shape, color, highlight = highlight)
+        return this.glassOverlay(shape, color, highlight = highlight, press = press, pressTouch = pressTouch)
     }
     val layer = rememberGraphicsLayer()
     val cache = remember { LiquidGlassEffectCache() }
@@ -128,6 +176,7 @@ fun Modifier.liquidGlass(
             val surface = surfaceCoordinates
             val blurPx = blurRadius.toPx()
             val pad = ceil(blurPx).toInt() + 2
+            val pressAmount = press.coerceIn(0f, 1f)
             val fallback = source == null || surface == null || size.minDimension < 1f
             if (!fallback) {
                 val offset = try {
@@ -146,6 +195,7 @@ fun Modifier.liquidGlass(
                     thicknessPx = glassThickness.toPx(),
                     dispersion = dispersion,
                     highlight = highlight,
+                    press = pressAmount,
                 )
                 val layerWidth = (size.width + pad * 2f).roundToInt().coerceAtLeast(1)
                 val layerHeight = (size.height + pad * 2f).roundToInt().coerceAtLeast(1)
@@ -165,12 +215,14 @@ fun Modifier.liquidGlass(
                 drawRect(color)
             }
 
-            // Tint the refracted backdrop. The alpha is deliberately lower than the old opaque
-            // surface: the glass + the shader's dark face keep text readable on the animated aurora.
-            drawRect(color.copy(alpha = (color.alpha * tintAlpha).coerceIn(0f, 1f)))
+            // Tint the refracted backdrop. A held press clears most of the tint so the refracted
+            // backdrop and the shader's clearer glass face show through.
+            val tintClear = 1f - 0.60f * pressAmount
+            drawRect(color.copy(alpha = (color.alpha * tintAlpha * tintClear).coerceIn(0f, 1f)))
+            if (pressAmount > 0f) drawTouchGlow(pressAmount, pressTouch)
             drawContent()
             if (highlight > 0f) {
-                drawSpecularRim(shape, highlight)
+                drawSpecularRim(shape, highlight * (1f + 0.75f * pressAmount))
             }
         }
 }
@@ -186,9 +238,13 @@ fun Modifier.glassOverlay(
     color: Color = W.glassHigh,
     tintAlpha: Float = 1f,
     highlight: Float = 1f,
+    press: Float = 0f,
+    pressTouch: Offset? = null,
 ): Modifier {
     return this.drawWithContent {
-        drawRect(color.copy(alpha = (color.alpha * tintAlpha).coerceIn(0f, 1f)))
+        val pressAmount = press.coerceIn(0f, 1f)
+        val tintClear = 1f - 0.60f * pressAmount
+        drawRect(color.copy(alpha = (color.alpha * tintAlpha * tintClear).coerceIn(0f, 1f)))
         drawRect(
             Brush.verticalGradient(
                 colors = listOf(
@@ -199,9 +255,29 @@ fun Modifier.glassOverlay(
                 ),
             ),
         )
+        if (pressAmount > 0f) drawTouchGlow(pressAmount, pressTouch)
         drawContent()
-        if (highlight > 0f) drawSpecularRim(shape, highlight)
+        if (highlight > 0f) drawSpecularRim(shape, highlight * (1f + 0.75f * pressAmount))
     }
+}
+
+private fun ContentDrawScope.drawTouchGlow(press: Float, touch: Offset?) {
+    val center = touch?.takeIf { it.x in 0f..size.width && it.y in 0f..size.height }
+        ?: Offset(size.width / 2f, size.height / 2f)
+    val radius = (size.minDimension * 0.85f)
+        .coerceAtLeast(44.dp.toPx())
+        .coerceAtMost(150.dp.toPx())
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.30f * press),
+                Color.White.copy(alpha = 0.11f * press),
+                Color.Transparent,
+            ),
+            center = center,
+            radius = radius,
+        ),
+    )
 }
 
 private fun ContentDrawScope.drawSpecularRim(shape: Shape, strength: Float) {
@@ -237,6 +313,7 @@ private fun cornerRadii(shape: Shape, size: Size, layoutDirection: LayoutDirecti
 private class LiquidGlassEffectCache {
     private var key: EffectKey? = null
     private var effect: RenderEffect? = null
+    private var lensShader: Any? = null
 
     fun effect(
         width: Float,
@@ -248,15 +325,21 @@ private class LiquidGlassEffectCache {
         thicknessPx: Float,
         dispersion: Float,
         highlight: Float,
+        press: Float,
     ): RenderEffect? {
         val next = EffectKey(width, height, pad, blurPx, radii, bevelPx, thicknessPx, dispersion, highlight)
-        if (next == key) return effect
-        key = next
-        effect = buildEffect(next)
+        if (next != key) {
+            key = next
+            effect = buildEffect(next)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            (lensShader as? RuntimeShader)?.setFloatUniform("press", press.coerceIn(0f, 1f))
+        }
         return effect
     }
 
     private fun buildEffect(key: EffectKey): RenderEffect? {
+        lensShader = null
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
         val blur = if (key.blurPx > 0f) {
             RenderEffect.createBlurEffect(key.blurPx, key.blurPx, Shader.TileMode.CLAMP)
@@ -265,7 +348,10 @@ private class LiquidGlassEffectCache {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val lens = runCatching { createLensEffect(key) }
-                .onFailure { Log.w("WraithGlass", "AGSL liquid glass unavailable, using blur", it) }
+                .onFailure {
+                    lensShader = null
+                    Log.w("WraithGlass", "AGSL liquid glass unavailable, using blur", it)
+                }
                 .getOrNull()
             if (lens != null) {
                 return if (blur != null) RenderEffect.createChainEffect(lens, blur) else lens
@@ -284,7 +370,9 @@ private class LiquidGlassEffectCache {
         shader.setFloatUniform("thickness", key.thicknessPx)
         shader.setFloatUniform("dispersion", key.dispersion)
         shader.setFloatUniform("highlight", key.highlight)
-        return RenderEffect.createRuntimeShaderEffect(shader, "content")
+        val effect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+        lensShader = shader
+        return effect
     }
 
     private data class EffectKey(
@@ -335,6 +423,7 @@ uniform float bevel;
 uniform float thickness;
 uniform float dispersion;
 uniform float highlight;
+uniform float press;
 
 float radiusAt(float2 coord, float4 radii) {
     if (coord.x >= 0.0) {
@@ -427,7 +516,10 @@ half4 main(float2 coord) {
     float target = black + (white - black) * l * mix(1.0, maxLuma, l);
     float3 face = clamp(lifted * (target / max(mapped, 0.001)), 0.0, 1.0);
 
-    face += float3(0.90, 0.95, 1.0) * ((spec * 0.55 + fresnel * 0.12) * highlight);
+    float held = clamp(press, 0.0, 1.0);
+    // Interaction clears the dark face body so the refracted backdrop dominates while held.
+    face = mix(face, rgb, held * 0.60);
+    face += float3(0.90, 0.95, 1.0) * ((spec * 0.55 + fresnel * 0.12) * highlight * (1.0 + held * 0.75));
     return half4(half3(face), glass.a);
 }
 """

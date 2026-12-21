@@ -7,6 +7,7 @@ import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -188,10 +190,15 @@ private fun appModeSummary(s: JSONObject): String {
 
 @Composable
 private fun Segmented(values: List<String>, labels: List<String>, current: String, onPick: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(CircleShape).liquidGlass(CircleShape, W.glass, blurRadius = 4.dp, bevelWidth = 14.dp, glassThickness = 7.dp, tintAlpha = 0.55f).padding(4.dp)) {
+    val source = remember { MutableInteractionSource() }
+    val press = rememberGlassPress(source)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).scale(1f + 0.02f * press.amount).clip(CircleShape)
+        .liquidGlass(CircleShape, W.glass, blurRadius = 4.dp, bevelWidth = 14.dp, glassThickness = 7.dp, tintAlpha = 0.55f,
+            press = press.clear, pressTouch = null).padding(4.dp)) {
         values.forEachIndexed { i, v ->
             val on = v == current
-            Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if (on) W.accent else Color.Transparent).clickable { if (!on) onPick(v) }, contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if (on) W.accent else Color.Transparent)
+                .clickable(source, null) { if (!on) onPick(v) }, contentAlignment = Alignment.Center) {
                 Text(labels[i], color = if (on) W.onAccent else W.text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
@@ -531,11 +538,14 @@ private fun AppearancePage(m: AppModel, s: JSONObject) {
                     val color = when (key) { "photo" -> m.photoAccent!!; "system" -> if (Build.VERSION.SDK_INT >= 31) Color(m.ctx.getColor(android.R.color.system_accent1_200)) else W.accent; else -> ACCENTS.getValue(key) }
                     val on = key == current
                     val shape = RoundedCornerShape(20.dp)
-                    Column(Modifier.clip(shape)
+                    val source = remember { MutableInteractionSource() }
+                    val press = rememberGlassPress(source)
+                    Column(Modifier.scale(1f + 0.035f * press.amount).clip(shape)
                         .liquidGlass(shape, if (on) W.glassHigh else W.glass, blurRadius = 4.dp, bevelWidth = 12.dp, glassThickness = 6.dp,
-                            tintAlpha = if (on) 1f else 0.55f, highlight = if (on) 0f else 1f)
+                            tintAlpha = if (on) 1f else 0.55f, highlight = if (on) 0f else 1f,
+                            press = press.clear, pressTouch = press.touch)
                         .then(if (on) Modifier.border(2.dp, color, shape) else Modifier)
-                        .clickable { m.setting("accent", key) }.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        .clickable(source, null) { m.setting("accent", key) }.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(34.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) { if (on) Icon(Ic.Check, null, Modifier.size(18.dp), tint = Color.Black.copy(alpha = 0.7f)) }
                         Spacer(Modifier.height(6.dp))
                         Text(accentName(key), color = W.muted, fontSize = 11.sp)

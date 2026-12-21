@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -243,11 +245,15 @@ private fun ServerRow(m: AppModel, p: JSONObject, selected: Boolean) {
     val bg by animateColorAsState(if (selected) W.accentSoft else W.glass, label = "bg")
     val edge by animateColorAsState(if (selected) W.accent.copy(alpha = 0.6f) else W.stroke, label = "edge")
     val shape = RoundedCornerShape(22.dp)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(shape)
+    val source = remember { MutableInteractionSource() }
+    val press = rememberGlassPress(source)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).scale(1f + 0.02f * press.amount).clip(shape)
         .liquidGlass(shape, bg, blurRadius = 4.dp, bevelWidth = 14.dp, glassThickness = 7.dp,
-            tintAlpha = if (selected) 1f else 0.55f, highlight = if (selected) 0f else 1f)
+            tintAlpha = if (selected) 1f else 0.55f, highlight = if (selected) 0f else 1f,
+            press = press.clear, pressTouch = press.touch)
         .then(if (selected) Modifier.border(1.dp, edge, shape) else Modifier)
-        .combinedClickable(onClick = { m.select(p) }, onLongClick = { serverSheet(m, p) }).padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+        .combinedClickable(interactionSource = source, indication = null, onClick = { m.select(p) }, onLongClick = { serverSheet(m, p) })
+        .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         FlagBadge(PingInfo.countryCode(name), if (p.optBoolean("favorite")) "★" else PingInfo.firstEmoji(name).ifEmpty { name.take(1).uppercase() }, 42.dp, selected)
         Spacer(Modifier.width(12.dp))
