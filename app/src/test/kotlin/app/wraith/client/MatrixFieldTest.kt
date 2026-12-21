@@ -51,6 +51,24 @@ class MatrixFieldTest {
         assertNotEquals(before, field.columns.map { it.speed to it.trail })
     }
 
+    @Test fun trailLeavesTheBottomBeforeTheColumnWraps() {
+        val field = MatrixField(Random(19))
+        field.step(true, 0f)
+        val rows = 60
+        val column = field.columns[0]
+        val span = rows + 2 * column.trail
+        val initialPhase = column.lead * column.trail / span
+        fun timeAt(head: Float) = ((((head + column.trail) / span - initialPhase) % 1f) + 1f) % 1f / column.speed
+
+        // The oldest trail glyph is still on the last row when the head is two rows below the screen.
+        val lastVisible = field.head(column, rows, timeAt(rows + column.trail - 2f))
+        assertTrue(lastVisible - (column.trail - 1) < rows)
+
+        // By the end of the cycle the whole trail, not just the head, has left through the bottom.
+        val gone = field.head(column, rows, timeAt(rows + column.trail - 0.5f))
+        assertTrue(gone - (column.trail - 1) >= rows)
+    }
+
     @Test fun glyphsAreStableAndInsideTheAlphabet() {
         val glyphs = HashSet<Int>()
         for (column in 0 until 8) {

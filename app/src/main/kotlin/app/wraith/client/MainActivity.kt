@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity(), Host {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
+        preferDisplayRefreshRate()
         model.host = this
         scanning = savedInstanceState?.getBoolean("scanning") == true
         setContent {
@@ -102,8 +103,20 @@ class MainActivity : ComponentActivity(), Host {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); model.handleIntent(intent) }
-    override fun onResume() { super.onResume(); if (model.storeError == null) model.resumeUpdate() }
+    override fun onResume() { super.onResume(); preferDisplayRefreshRate(); if (model.storeError == null) model.resumeUpdate() }
     override fun onDestroy() { if (model.host === this) model.host = null; super.onDestroy() }
+
+    /** Ask the window scheduler for the fastest mode the current display supports. */
+    @Suppress("DEPRECATION")
+    private fun preferDisplayRefreshRate() {
+        val current = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+        val rate = current?.supportedModes?.maxOfOrNull { it.refreshRate } ?: return
+        val attributes = window.attributes
+        if (attributes.preferredRefreshRate != rate) {
+            attributes.preferredRefreshRate = rate
+            window.attributes = attributes
+        }
+    }
 
     // ---- Host ------------------------------------------------------------------------------------
     override fun requestVpn(intent: Intent) = vpnPermission.launch(intent)

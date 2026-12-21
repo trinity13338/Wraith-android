@@ -226,12 +226,18 @@ fun Backdrop(photo: ImageBitmap?, blur: Float, dim: Float, state: Int) {
         if (photo != null) {
             PhotoBackdrop(photo, blur, dim)
         } else {
-            // The aurora drifts over 26 s: 15 redraws a second are plenty, and it sits on its own layer, so
-            // it never makes the rest of the screen redraw (60 full-screen gradients a second made the app lag).
+            // The aurora drifts over 26 s and follows the display's frame clock. It sits on its own
+            // graphics layer, so only the backdrop is redrawn with each frame.
             var phase by remember { mutableFloatStateOf(0f) }
             LaunchedEffect(Unit) {
-                val start = android.os.SystemClock.uptimeMillis()
-                while (true) { phase = ((android.os.SystemClock.uptimeMillis() - start) % 26_000L) / 26_000f * (2 * PI).toFloat(); kotlinx.coroutines.delay(66) }
+                var last = withFrameNanos { it }
+                while (true) {
+                    withFrameNanos { now ->
+                        val dt = ((now - last) * 1e-9f).coerceIn(0f, 0.1f)
+                        last = now
+                        phase = (phase + dt * (2f * PI.toFloat()) / 26f) % (2f * PI.toFloat())
+                    }
+                }
             }
             val energy by animateFloatAsState(when (state) { Tunnel.CONNECTED -> 1.25f; Tunnel.CONNECTING -> 1f; else -> 0.8f }, tween(1200), label = "e")
             val second = androidx.compose.ui.graphics.lerp(c.accent, Color(0xFF6C7BFF), 0.55f)

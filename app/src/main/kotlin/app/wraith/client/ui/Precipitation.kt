@@ -44,10 +44,9 @@ internal fun Precipitation(snow: Boolean) {
         var last = withFrameNanos { it }
         while (true) {
             withFrameNanos { now ->
-                if (!snow || now - last >= 30_000_000L) {
-                    elapsed += ((now - last) * 1e-9f).coerceIn(0f, 0.1f)
-                    last = now
-                }
+                // Update on every vsync: rain and snow follow the display's refresh rate.
+                elapsed += ((now - last) * 1e-9f).coerceIn(0f, 0.1f)
+                last = now
             }
         }
     }

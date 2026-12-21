@@ -53,13 +53,11 @@ internal fun Space(connected: Boolean) {
         if (!running) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
-            if (!connected && sky.speed <= 0.01f) kotlinx.coroutines.delay(50)
             withFrameNanos { now ->
-                if (now - last >= (if (connected || sky.speed > 0.01f) 15_000_000L else 45_000_000L)) {
-                    sky.step(connected, ((now - last) * 1e-9f).coerceIn(0f, 0.1f))
-                    last = now
-                    frame = now
-                }
+                // Step on every vsync: the field runs at the display's refresh rate.
+                sky.step(connected, ((now - last) * 1e-9f).coerceIn(0f, 0.1f))
+                last = now
+                frame = now
             }
         }
     }

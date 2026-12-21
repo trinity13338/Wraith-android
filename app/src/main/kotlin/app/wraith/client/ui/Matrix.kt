@@ -73,11 +73,12 @@ internal class MatrixField(private val random: Random = Random.Default) {
         }
     }
 
-    // Head row in glyph cells. A cycle spans the screen plus the trail, and the lead offset puts
-    // every head somewhere in that empty trail above the screen when elapsed is 0.
-    fun head(column: Column, rows: Int): Float {
-        val span = rows + column.trail
-        val phase = (elapsed * column.speed + column.lead * column.trail / span) % 1f
+    // Head row in glyph cells. A cycle spans the screen plus the trail on both sides: the head
+    // enters from above, then the whole trail leaves through the bottom before the column wraps.
+    // The lead offset puts every head somewhere in the empty trail above the screen at elapsed 0.
+    fun head(column: Column, rows: Int, time: Float = elapsed): Float {
+        val span = rows + 2 * column.trail
+        val phase = (time * column.speed + column.lead * column.trail / span) % 1f
         return -column.trail + phase * span
     }
 }
@@ -101,11 +102,10 @@ internal fun MatrixRain(accent: Color, connected: Boolean) {
                 continue
             }
             withFrameNanos { now ->
-                if (now - last >= (if (connected || field.visibility > 0f) 15_000_000L else 45_000_000L)) {
-                    field.step(connected, ((now - last) * 1e-9f).coerceIn(0f, 0.1f))
-                    last = now
-                    frame = now
-                }
+                // Step on every vsync: the background runs at the display's refresh rate.
+                field.step(connected, ((now - last) * 1e-9f).coerceIn(0f, 0.1f))
+                last = now
+                frame = now
             }
         }
     }
