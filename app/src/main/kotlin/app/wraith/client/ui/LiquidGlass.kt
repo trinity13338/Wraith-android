@@ -346,13 +346,16 @@ private class LiquidGlassEffectCache {
         highlight: Float,
         press: Float,
     ): RenderEffect? {
-        val next = EffectKey(width, height, pad, blurPx, radii, bevelPx, thicknessPx, dispersion, highlight)
+        val next = EffectKey(width, height, pad, blurPx, radii, bevelPx, thicknessPx, dispersion)
         if (next != key) {
             key = next
             effect = buildEffect(next)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            (lensShader as? RuntimeShader)?.setFloatUniform("press", press.coerceIn(0f, 1f))
+            (lensShader as? RuntimeShader)?.let { shader ->
+                shader.setFloatUniform("highlight", highlight)
+                shader.setFloatUniform("press", press.coerceIn(0f, 1f))
+            }
         }
         return effect
     }
@@ -388,7 +391,6 @@ private class LiquidGlassEffectCache {
         shader.setFloatUniform("bevel", key.bevelPx)
         shader.setFloatUniform("thickness", key.thicknessPx)
         shader.setFloatUniform("dispersion", key.dispersion)
-        shader.setFloatUniform("highlight", key.highlight)
         val effect = RenderEffect.createRuntimeShaderEffect(shader, "content")
         lensShader = shader
         return effect
@@ -403,7 +405,6 @@ private class LiquidGlassEffectCache {
         val bevelPx: Float,
         val thicknessPx: Float,
         val dispersion: Float,
-        val highlight: Float,
     ) {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -411,7 +412,7 @@ private class LiquidGlassEffectCache {
             return width == other.width && height == other.height && pad == other.pad &&
                 blurPx == other.blurPx && radii.contentEquals(other.radii) &&
                 bevelPx == other.bevelPx && thicknessPx == other.thicknessPx &&
-                dispersion == other.dispersion && highlight == other.highlight
+                dispersion == other.dispersion
         }
 
         override fun hashCode(): Int {
@@ -423,7 +424,6 @@ private class LiquidGlassEffectCache {
             result = 31 * result + bevelPx.hashCode()
             result = 31 * result + thicknessPx.hashCode()
             result = 31 * result + dispersion.hashCode()
-            result = 31 * result + highlight.hashCode()
             return result
         }
     }

@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -339,7 +340,8 @@ data class NavItem(val icon: ImageVector, val label: String)
 /** Floating navigation: a glass capsule for the main sections and a separate round settings button. */
 private val NavBarHeight = 72.dp
 private val NavBubbleGap = 6.dp
-private const val NavLensWidthSlots = 1.44f
+private val NavLensGrow = 8.dp
+private val NavLensHeightExtra = 2.dp
 
 @Composable
 fun FloatingNav(items: List<NavItem>, selected: Int, settingsSelected: Boolean, onSelect: (Int) -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
@@ -377,8 +379,9 @@ private fun LiquidNavBar(
     val latestOnSelect by rememberUpdatedState(onSelect)
     var barSize by remember { mutableStateOf(IntSize.Zero) }
     var lifted by remember { mutableStateOf(false) }
+    var settling by remember { mutableStateOf(false) }
     var hoverIndex by remember { mutableIntStateOf(selected.coerceIn(0, maxOf(items.lastIndex, 0))) }
-    var lensTargetX by remember { mutableFloatStateOf(0f) }
+    var bubbleTargetX by remember { mutableFloatStateOf(0f) }
     var stretchTarget by remember { mutableFloatStateOf(0f) }
     var dragTick by remember { mutableIntStateOf(0) }
 
@@ -389,32 +392,51 @@ private fun LiquidNavBar(
     val slotWidth = if (barWidth > 0f) barWidth / tabCount else 0f
     val pillWidth = (slotWidth - gapPx * 2f).coerceAtLeast(0f)
     val pillHeight = (barHeightPx - gapPx * 2f).coerceAtLeast(0f)
-    val lensWidth = (slotWidth * NavLensWidthSlots).coerceAtLeast(0f)
-    val lensHeight = barHeightPx + with(density) { 8.dp.toPx() }
+    val growPx = with(density) { NavLensGrow.toPx() }
+    val lensWidth = (pillWidth + growPx)
+        .coerceAtMost((slotWidth * 1.08f).coerceAtLeast(0f))
+        .coerceAtLeast(0f)
+    val lensHeight = barHeightPx + with(density) { NavLensHeightExtra.toPx() }
     val selectedIndex = selected.coerceIn(0, tabCount - 1)
     val selectedCenter = selectedIndex * slotWidth + slotWidth / 2f
+    val restScaleX = if (lensWidth > 0f) pillWidth / lensWidth else 1f
+    val restScaleY = if (lensHeight > 0f) pillHeight / lensHeight else 1f
 
-    val lensPresence by animateFloatAsState(
+    val lift by animateFloatAsState(
         targetValue = if (lifted) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
-        label = "navLensPresence",
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 750f),
+        label = "navLift",
     )
-    val lensPresenceClamped = lensPresence.coerceIn(0f, 1f)
-    val lensX by animateFloatAsState(
-        targetValue = lensTargetX,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 2400f),
-        label = "navLensX",
+    val liftClear = lift.coerceIn(0f, 1f)
+    val liftShape = lift.coerceIn(0f, 1.04f)
+    val bubbleCenterX by animateFloatAsState(
+        targetValue = bubbleTargetX,
+        animationSpec = if (lifted) {
+            spring(dampingRatio = 0.80f, stiffness = 1400f)
+        } else {
+            spring(dampingRatio = 0.78f, stiffness = 600f)
+        },
+        label = "navBubbleX",
     )
-    val lensStretch by animateFloatAsState(
+    val velocityStretch by animateFloatAsState(
         targetValue = stretchTarget,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
-        label = "navLensStretch",
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
+        label = "navVelocityStretch",
     )
-    val pillCenter by animateFloatAsState(
-        targetValue = selectedCenter,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
-        label = "navPillCenter",
+    val bubbleAlpha by animateFloatAsState(
+        targetValue = if (settingsSelected && !lifted && !settling) 0f else 1f,
+        animationSpec = tween(160),
+        label = "navBubbleAlpha",
     )
+    LaunchedEffect(selectedCenter, lifted, settling) {
+        if (!lifted && !settling) bubbleTargetX = selectedCenter
+    }
+    LaunchedEffect(settling) {
+        if (settling) {
+            delay(500)
+            settling = false
+        }
+    }
     LaunchedEffect(lifted, dragTick) {
         if (lifted) {
             delay(160)
@@ -423,17 +445,23 @@ private fun LiquidNavBar(
             stretchTarget = 0f
         }
     }
+    val travel = if (slotWidth > 0f) {
+        (abs(bubbleTargetX - bubbleCenterX) / slotWidth).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val elongation = (0.05f * travel + 0.025f * velocityStretch).coerceIn(0f, 0.08f)
 
     Box(
         modifier = Modifier
             .then(modifier)
             .onSizeChanged { barSize = it }
-            .pointerInput(barSize, items.size) {
+            .pointerInput(barSize, items.size, lensWidth) {
                 if (barSize.width <= 0 || items.isEmpty()) return@pointerInput
                 val bw = barSize.width.toFloat()
                 val tabs = items.size
                 val slot = bw / tabs
-                val lensHalf = slot * NavLensWidthSlots / 2f
+                val lensHalf = lensWidth / 2f
                 val maxLensCenter = (bw - lensHalf).coerceAtLeast(lensHalf)
                 var lastX = 0f
                 var lastTime = 0L
@@ -443,9 +471,10 @@ private fun LiquidNavBar(
                 detectDragGesturesAfterLongPress(
                     onDragStart = { start ->
                         val index = indexAt(start.x)
+                        settling = false
                         lifted = true
                         hoverIndex = index
-                        lensTargetX = clampLensCenter(centerOf(index))
+                        bubbleTargetX = clampLensCenter(centerOf(index))
                         stretchTarget = 0f
                         lastX = start.x
                         lastTime = 0L
@@ -453,7 +482,7 @@ private fun LiquidNavBar(
                     onDrag = { change, _ ->
                         change.consume()
                         val x = change.position.x.coerceIn(0f, bw)
-                        lensTargetX = clampLensCenter(x)
+                        bubbleTargetX = clampLensCenter(x)
                         val index = indexAt(x)
                         if (index != hoverIndex) {
                             hoverIndex = index
@@ -470,16 +499,18 @@ private fun LiquidNavBar(
                     },
                     onDragEnd = {
                         val index = hoverIndex
-                        lensTargetX = clampLensCenter(centerOf(index))
+                        bubbleTargetX = clampLensCenter(centerOf(index))
                         stretchTarget = 0f
                         lifted = false
+                        settling = true
                         latestOnSelect(index)
                     },
                     onDragCancel = {
                         val index = hoverIndex
-                        lensTargetX = clampLensCenter(centerOf(index))
+                        bubbleTargetX = clampLensCenter(centerOf(index))
                         stretchTarget = 0f
                         lifted = false
+                        settling = true
                         latestOnSelect(index)
                     },
                 )
@@ -489,42 +520,34 @@ private fun LiquidNavBar(
             Modifier.matchParentSize().clip(CircleShape)
                 .liquidGlass(CircleShape, W.glassHigh, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = 0.5f),
         )
-        if (barWidth > 0f) {
-            val restAlpha = if (settingsSelected) 0f else (1f - lensPresenceClamped)
-            val slideStretch = (abs(selectedCenter - pillCenter) / slotWidth * 0.36f).coerceIn(0f, 0.20f)
+        if (barWidth > 0f && lensWidth > 0f && lensHeight > 0f) {
+            // One bubble for both the resting pill and the lifted lens. It grows out of the pill
+            // instead of cross-fading, and the glass itself stays the same surface throughout.
             Box(
-                Modifier.offset { IntOffset((pillCenter - pillWidth / 2f).roundToInt(), gapPx.roundToInt()) }
-                    .size(with(density) { pillWidth.toDp() }, with(density) { pillHeight.toDp() })
+                Modifier.offset { IntOffset((bubbleCenterX - lensWidth / 2f).roundToInt(), ((barHeightPx - lensHeight) / 2f).roundToInt()) }
+                    .size(with(density) { lensWidth.toDp() }, with(density) { lensHeight.toDp() })
                     .graphicsLayer {
-                        alpha = restAlpha
-                        scaleX = 1f + slideStretch
+                        val widthScale = restScaleX + (1f - restScaleX) * liftShape
+                        val heightScale = restScaleY + (1f - restScaleY) * liftShape
+                        scaleX = widthScale * (1f + elongation)
+                        scaleY = heightScale * (1f - 0.25f * elongation)
+                        alpha = bubbleAlpha
                     }
                     .clip(CircleShape)
-                    .background(W.bg.copy(alpha = 0.62f))
-                    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent, Color.White.copy(alpha = 0.06f))), CircleShape),
+                    .liquidGlass(
+                        CircleShape, lerp(W.bg, W.glassHigh, liftClear), blurRadius = 5.dp, bevelWidth = 16.dp, glassThickness = 8.dp,
+                        dispersion = 0.9f,
+                        tintAlpha = 0.90f - 0.72f * liftClear,
+                        highlight = 0.35f + 0.80f * liftClear,
+                        press = liftClear,
+                        pressGlow = 0.35f,
+                        chromaticRim = liftClear,
+                    ),
             )
-            if (lifted || lensPresenceClamped > 0.001f) {
-                Box(
-                    Modifier.offset { IntOffset((lensX - lensWidth / 2f).roundToInt(), ((barHeightPx - lensHeight) / 2f).roundToInt()) }
-                        .size(with(density) { lensWidth.toDp() }, with(density) { lensHeight.toDp() })
-                        .graphicsLayer {
-                            val swell = 0.78f + 0.22f * lensPresenceClamped
-                            scaleX = swell * (1f + 0.10f * lensStretch)
-                            scaleY = swell * (1f - 0.06f * lensStretch)
-                            alpha = lensPresenceClamped
-                        }
-                        .clip(CircleShape)
-                        .liquidGlass(
-                            CircleShape, W.glassHigh, blurRadius = 5.dp, bevelWidth = 18.dp, glassThickness = 10.dp,
-                            dispersion = 1.1f, tintAlpha = 0.20f, highlight = 1.1f,
-                            press = 1f, pressGlow = 0.35f, chromaticRim = 1f,
-                        ),
-                )
-            }
         }
         Row(Modifier.matchParentSize()) {
             items.forEachIndexed { i, item ->
-                val active = i == (if (lifted) hoverIndex else if (settingsSelected) -1 else selectedIndex)
+                val active = i == (if (lifted || settling) hoverIndex else if (settingsSelected) -1 else selectedIndex)
                 val iconTint by animateColorAsState(if (active) W.accent else W.muted, tween(150), label = "navIcon")
                 val labelColor by animateColorAsState(if (active) W.text else W.muted, tween(150), label = "navLabel")
                 val source = remember { MutableInteractionSource() }
@@ -537,7 +560,10 @@ private fun LiquidNavBar(
                             enabled = !lifted,
                             onClickLabel = item.label,
                             role = Role.Tab,
-                        ) { latestOnSelect(i) },
+                        ) {
+                            settling = false
+                            latestOnSelect(i)
+                        },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
