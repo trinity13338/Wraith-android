@@ -1,17 +1,17 @@
 package app.wraith.client.ui
 
 import android.os.Build
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -20,7 +20,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,8 +51,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -96,11 +97,16 @@ import app.wraith.client.Flags
 import app.wraith.client.L
 import app.wraith.client.Tunnel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** Translucent dark surface with a hairline edge: readable over any photo. */
 @Composable
@@ -340,8 +346,55 @@ data class NavItem(val icon: ImageVector, val label: String)
 /** Floating navigation: a glass capsule for the main sections and a separate round settings button. */
 private val NavBarHeight = 72.dp
 private val NavBubbleGap = 6.dp
-private val NavLensGrow = 8.dp
-private val NavLensHeightExtra = 2.dp
+
+// Behaviour and timings mirror bilalgursen/liquid-glass GlassLens (MIT).
+private const val NavTravelW = 0.12f
+private const val NavTravelH = 0.35f
+private const val NavHoldMs = 100L
+private const val NavGraceMs = 80L
+private const val NavTravelThreshold = 0.06f
+@Suppress("unused")
+private const val NavOptionUnits = 80f
+@Suppress("unused")
+private const val NavOptics = (NavOptionUnits * 1.35f) / 120f
+
+private class NavSpring(initial: Float) {
+    var x by mutableFloatStateOf(initial)
+    var velocity: Float = 0f
+}
+
+private data class NavSpringSpec(val omega: Float, val zeta: Float)
+
+private val NavPressSpring = NavSpringSpec(omega = 16f, zeta = 0.6f)
+private val NavSlideSpring = NavSpringSpec(omega = 14f, zeta = 0.75f)
+private val NavDragSpring = NavSpringSpec(omega = 40f, zeta = 0.999f)
+
+/** Damped spring in the reference engine's omega/zeta form. Returns true while it is still moving. */
+private fun stepNavSpring(spring: NavSpring, target: Float, spec: NavSpringSpec, dt: Float): Boolean {
+    val d = spring.x - target
+    if (spec.zeta > 0.9995f) {
+        val b = spring.velocity + spec.omega * d
+        val e = exp(-spec.omega * dt)
+        spring.x = target + (d + b * dt) * e
+        spring.velocity = (spring.velocity - spec.omega * b * dt) * e
+    } else {
+        val wd = spec.omega * sqrt(1f - spec.zeta * spec.zeta)
+        val b = (spring.velocity + spec.zeta * spec.omega * d) / wd
+        val e = exp(-spec.zeta * spec.omega * dt)
+        val c = cos(wd * dt)
+        val s = sin(wd * dt)
+        val x = (d * c + b * s) * e
+        spring.x = target + x
+        spring.velocity = e * wd * (b * c - d * s) - spec.zeta * spec.omega * x
+    }
+    val scale = max(1f, abs(target))
+    val settled = abs(spring.x - target) < 5e-4f * scale && abs(spring.velocity) < 0.005f * scale
+    if (settled) {
+        spring.x = target
+        spring.velocity = 0f
+    }
+    return !settled
+}
 
 @Composable
 fun FloatingNav(items: List<NavItem>, selected: Int, settingsSelected: Boolean, onSelect: (Int) -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
@@ -366,6 +419,12 @@ fun FloatingNav(items: List<NavItem>, selected: Int, settingsSelected: Boolean, 
  * Holding a tab lifts that pill into a clear glass lens that can be dragged across the bar.
  * Icons and labels stay above the lens, and release selects the tab under the lens.
  */
+/**
+ * The tab capsule. Every tab shows an icon and a label; the selected one rests in a dark glass
+ * pill. Selecting another tab, holding the selected one, or holding/dragging another tab all use
+ * the same clear lens: it swells by GlassLens' +12% width / +35% height, follows the finger while
+ * dragged, and frosts back into the resting pill when it lands.
+ */
 @Composable
 private fun LiquidNavBar(
     items: List<NavItem>,
@@ -376,14 +435,21 @@ private fun LiquidNavBar(
 ) {
     val density = LocalDensity.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     val latestOnSelect by rememberUpdatedState(onSelect)
     var barSize by remember { mutableStateOf(IntSize.Zero) }
-    var lifted by remember { mutableStateOf(false) }
-    var settling by remember { mutableStateOf(false) }
-    var hoverIndex by remember { mutableIntStateOf(selected.coerceIn(0, maxOf(items.lastIndex, 0))) }
-    var bubbleTargetX by remember { mutableFloatStateOf(0f) }
-    var stretchTarget by remember { mutableFloatStateOf(0f) }
-    var dragTick by remember { mutableIntStateOf(0) }
+    var prepared by remember { mutableStateOf(false) }
+    var lensHeld by remember { mutableStateOf(false) }
+    var lensDragging by remember { mutableStateOf(false) }
+    var lensLoops by remember { mutableStateOf(false) }
+    var clickGrace by remember { mutableStateOf(false) }
+    val center = remember { NavSpring(0f) }
+    val press = remember { NavSpring(0f) }
+    val bud = remember { NavSpring(1f) }
+    var centerGoal by remember { mutableFloatStateOf(0f) }
+    var echoCenter by remember { mutableFloatStateOf(0f) }
+    var echoToken by remember { mutableStateOf(0) }
+    val echoAlpha = remember { Animatable(0f) }
 
     val tabCount = items.size.coerceAtLeast(1)
     val barWidth = barSize.width.toFloat()
@@ -392,162 +458,250 @@ private fun LiquidNavBar(
     val slotWidth = if (barWidth > 0f) barWidth / tabCount else 0f
     val pillWidth = (slotWidth - gapPx * 2f).coerceAtLeast(0f)
     val pillHeight = (barHeightPx - gapPx * 2f).coerceAtLeast(0f)
-    val growPx = with(density) { NavLensGrow.toPx() }
-    val lensWidth = (pillWidth + growPx)
-        .coerceAtMost((slotWidth * 1.08f).coerceAtLeast(0f))
-        .coerceAtLeast(0f)
-    val lensHeight = barHeightPx + with(density) { NavLensHeightExtra.toPx() }
     val selectedIndex = selected.coerceIn(0, tabCount - 1)
     val selectedCenter = selectedIndex * slotWidth + slotWidth / 2f
-    val restScaleX = if (lensWidth > 0f) pillWidth / lensWidth else 1f
-    val restScaleY = if (lensHeight > 0f) pillHeight / lensHeight else 1f
 
-    val lift by animateFloatAsState(
-        targetValue = if (lifted) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 750f),
-        label = "navLift",
-    )
-    val liftClear = lift.coerceIn(0f, 1f)
-    val liftShape = lift.coerceIn(0f, 1.04f)
-    val bubbleCenterX by animateFloatAsState(
-        targetValue = bubbleTargetX,
-        animationSpec = if (lifted) {
-            spring(dampingRatio = 0.80f, stiffness = 1400f)
-        } else {
-            spring(dampingRatio = 0.78f, stiffness = 600f)
-        },
-        label = "navBubbleX",
-    )
-    val velocityStretch by animateFloatAsState(
-        targetValue = stretchTarget,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
-        label = "navVelocityStretch",
-    )
+    fun centerOf(index: Int): Float = index * slotWidth + slotWidth / 2f
+    fun indexAt(x: Float): Int = if (slotWidth > 0f) {
+        (x / slotWidth).toInt().coerceIn(0, tabCount - 1)
+    } else {
+        selectedIndex
+    }
+    fun clampLens(x: Float): Float = x.coerceIn(centerOf(0), centerOf(tabCount - 1))
+
+    // Glass appearing under a press on another tab leaves the old flat highlight behind,
+    // fading out over 140 ms while the clear glass grows from the press.
+    LaunchedEffect(echoToken) {
+        if (echoToken != 0) {
+            echoAlpha.snapTo(1f)
+            echoAlpha.animateTo(0f, tween(140, easing = FastOutSlowInEasing))
+        }
+    }
+
+    // A value change starts the clear lens at the old highlight and sends it to the new tab.
+    LaunchedEffect(selectedIndex, barSize.width) {
+        if (barSize.width <= 0) return@LaunchedEffect
+        if (!prepared) {
+            center.x = selectedCenter
+            center.velocity = 0f
+            centerGoal = selectedCenter
+            press.x = 0f
+            press.velocity = 0f
+            bud.x = 1f
+            bud.velocity = 0f
+            prepared = true
+        } else if (!lensHeld) {
+            centerGoal = selectedCenter
+            lensLoops = true
+        }
+    }
+
+    // The reference engine's three springs (press 16/0.6, slide 14/0.75, drag 40/0.999). This
+    // loop runs only while a spring is moving; at rest the nav does no frame work of its own.
+    LaunchedEffect(lensLoops, barSize.width) {
+        if (!lensLoops || barSize.width <= 0f) return@LaunchedEffect
+        var previous = 0L
+        while (true) {
+            val now = withFrameNanos { it }
+            if (previous == 0L) {
+                previous = now
+                continue
+            }
+            val dt = ((now - previous) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            previous = now
+            val dragging = lensDragging
+            val centerMoving = stepNavSpring(center, centerGoal, if (dragging) NavDragSpring else NavSlideSpring, dt)
+            val traveling = !dragging && abs(center.x - centerGoal) > slotWidth * NavTravelThreshold
+            val openTarget = if (lensHeld || traveling) 1f else 0f
+            val pressMoving = stepNavSpring(press, openTarget, NavPressSpring, dt)
+            val budMoving = stepNavSpring(bud, 1f, NavPressSpring, dt)
+            if (!centerMoving && !pressMoving && !budMoving) {
+                lensLoops = false
+                break
+            }
+        }
+    }
+
+    val pressClear = press.x.coerceIn(0f, 1f)
+    val pressSwell = press.x.coerceIn(0f, 1.15f)
+    val budScale = bud.x.coerceIn(0f, 1.15f)
+    val traveling = !lensDragging && slotWidth > 0f && abs(center.x - centerGoal) > slotWidth * NavTravelThreshold
+    val lensIndex = indexAt(center.x)
+    val lensShown = lensHeld || traveling || press.x > 0.5f
+    val activeIndex = if (lensShown) lensIndex else if (settingsSelected) -1 else selectedIndex
     val bubbleAlpha by animateFloatAsState(
-        targetValue = if (settingsSelected && !lifted && !settling) 0f else 1f,
+        targetValue = if (settingsSelected && !lensHeld && press.x < 0.01f) 0f else 1f,
         animationSpec = tween(160),
         label = "navBubbleAlpha",
     )
-    LaunchedEffect(selectedCenter, lifted, settling) {
-        if (!lifted && !settling) bubbleTargetX = selectedCenter
-    }
-    LaunchedEffect(settling) {
-        if (settling) {
-            delay(500)
-            settling = false
-        }
-    }
-    LaunchedEffect(lifted, dragTick) {
-        if (lifted) {
-            delay(160)
-            stretchTarget = 0f
-        } else {
-            stretchTarget = 0f
-        }
-    }
-    val travel = if (slotWidth > 0f) {
-        (abs(bubbleTargetX - bubbleCenterX) / slotWidth).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val elongation = (0.05f * travel + 0.025f * velocityStretch).coerceIn(0f, 0.08f)
 
     Box(
         modifier = Modifier
             .then(modifier)
             .onSizeChanged { barSize = it }
-            .pointerInput(barSize, items.size, lensWidth) {
+            .pointerInput(barSize, items.size, selectedIndex, settingsSelected) {
                 if (barSize.width <= 0 || items.isEmpty()) return@pointerInput
                 val bw = barSize.width.toFloat()
                 val tabs = items.size
                 val slot = bw / tabs
-                val lensHalf = lensWidth / 2f
-                val maxLensCenter = (bw - lensHalf).coerceAtLeast(lensHalf)
-                var lastX = 0f
-                var lastTime = 0L
-                fun centerOf(index: Int) = index.toFloat() * slot + slot / 2f
-                fun indexAt(x: Float) = (x / slot).toInt().coerceIn(0, tabs - 1)
-                fun clampLensCenter(x: Float) = x.coerceIn(lensHalf, maxLensCenter)
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { start ->
-                        val index = indexAt(start.x)
-                        settling = false
-                        lifted = true
-                        hoverIndex = index
-                        bubbleTargetX = clampLensCenter(centerOf(index))
-                        stretchTarget = 0f
-                        lastX = start.x
-                        lastTime = 0L
-                    },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        val x = change.position.x.coerceIn(0f, bw)
-                        bubbleTargetX = clampLensCenter(x)
-                        val index = indexAt(x)
-                        if (index != hoverIndex) {
-                            hoverIndex = index
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                val dragSlop = 4.dp.toPx()
+                fun localCenter(index: Int) = index * slot + slot / 2f
+                fun localIndex(x: Float) = (x / slot).toInt().coerceIn(0, tabs - 1)
+                fun localClamp(x: Float) = x.coerceIn(localCenter(0), localCenter(tabs - 1))
+
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val pointerId = down.id
+                    val downX = down.position.x
+                    val downIndex = localIndex(downX)
+                    val openedOnSelected = downIndex == selectedIndex
+                    var moved = false
+                    var opened = openedOnSelected
+                    var lastX = downX
+                    var lastHover = downIndex
+                    var holdDeadline = if (openedOnSelected) null else SystemClock.uptimeMillis() + NavHoldMs
+
+                    if (openedOnSelected) {
+                        lensHeld = true
+                        lensDragging = false
+                        centerGoal = localCenter(downIndex)
+                        lensLoops = true
+                    }
+
+                    while (true) {
+                        val deadline = holdDeadline
+                        val event = if (deadline == null) {
+                            awaitPointerEvent()
+                        } else {
+                            val remaining = deadline - SystemClock.uptimeMillis()
+                            if (remaining <= 0L) null else withTimeoutOrNull(remaining) { awaitPointerEvent() }
                         }
-                        val time = change.uptimeMillis
-                        if (lastTime != 0L && time > lastTime) {
-                            val velocity = abs(x - lastX) / ((time - lastTime) / 1000f)
-                            stretchTarget = (velocity / 2600f).coerceIn(0f, 1f)
+                        if (event == null) {
+                            // HOLD elapsed on another option: glass grows out of the press.
+                            val ax = localClamp(lastX)
+                            center.x = ax
+                            center.velocity = 0f
+                            centerGoal = ax
+                            press.x = 1f
+                            press.velocity = 0f
+                            bud.x = 0f
+                            bud.velocity = 0f
+                            lensHeld = true
+                            lensDragging = false
+                            lensLoops = true
+                            opened = true
+                            lastHover = localIndex(ax)
+                            if (!settingsSelected) {
+                                echoCenter = centerOf(selectedIndex)
+                                echoToken++
+                            }
+                            holdDeadline = null
+                            continue
+                        }
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        val x = change.position.x
+                        if (!change.pressed) {
+                            lastX = x
+                            if (opened) change.consume()
+                            break
+                        }
+                        if (!moved && abs(x - downX) > dragSlop) {
+                            moved = true
+                            if (!opened) {
+                                val ax = localClamp(x)
+                                center.x = ax
+                                center.velocity = 0f
+                                centerGoal = ax
+                                press.x = 1f
+                                press.velocity = 0f
+                                bud.x = 0f
+                                bud.velocity = 0f
+                                lensHeld = true
+                                opened = true
+                                lensLoops = true
+                                lastHover = localIndex(ax)
+                                if (!settingsSelected) {
+                                    echoCenter = centerOf(selectedIndex)
+                                    echoToken++
+                                }
+                            }
+                            lensDragging = true
+                            holdDeadline = null
+                        }
+                        if (opened) {
+                            if (moved) {
+                                centerGoal = localClamp(x)
+                                lensLoops = true
+                                val hover = localIndex(x)
+                                if (hover != lastHover) {
+                                    lastHover = hover
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                }
+                            }
+                            change.consume()
                         }
                         lastX = x
-                        lastTime = time
-                        dragTick++
-                    },
-                    onDragEnd = {
-                        val index = hoverIndex
-                        bubbleTargetX = clampLensCenter(centerOf(index))
-                        stretchTarget = 0f
-                        lifted = false
-                        settling = true
-                        latestOnSelect(index)
-                    },
-                    onDragCancel = {
-                        val index = hoverIndex
-                        bubbleTargetX = clampLensCenter(centerOf(index))
-                        stretchTarget = 0f
-                        lifted = false
-                        settling = true
-                        latestOnSelect(index)
-                    },
-                )
+                    }
+
+                    if (opened) {
+                        val hover = localIndex(lastX)
+                        lensHeld = false
+                        lensDragging = false
+                        centerGoal = localCenter(hover)
+                        lensLoops = true
+                        if (hover != selectedIndex) latestOnSelect(hover)
+                        // GRACE: keep the tab clickables quiet for a trailing click from this press.
+                        clickGrace = true
+                        scope.launch {
+                            delay(NavGraceMs)
+                            clickGrace = false
+                        }
+                    }
+                }
             },
     ) {
         Box(
             Modifier.matchParentSize().clip(CircleShape)
                 .liquidGlass(CircleShape, W.glassHigh, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = 0.5f),
         )
-        if (barWidth > 0f && lensWidth > 0f && lensHeight > 0f) {
-            // One bubble for both the resting pill and the lifted lens. It grows out of the pill
-            // instead of cross-fading, and the glass itself stays the same surface throughout.
+        if (barWidth > 0f && pillWidth > 0f && pillHeight > 0f && echoAlpha.value > 0.001f) {
             Box(
-                Modifier.offset { IntOffset((bubbleCenterX - lensWidth / 2f).roundToInt(), ((barHeightPx - lensHeight) / 2f).roundToInt()) }
-                    .size(with(density) { lensWidth.toDp() }, with(density) { lensHeight.toDp() })
+                Modifier.offset { IntOffset((echoCenter - pillWidth / 2f).roundToInt(), gapPx.roundToInt()) }
+                    .size(with(density) { pillWidth.toDp() }, with(density) { pillHeight.toDp() })
+                    .graphicsLayer { alpha = echoAlpha.value }
+                    .clip(CircleShape)
+                    .background(W.bg.copy(alpha = 0.62f))
+                    .border(
+                        1.dp,
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent, Color.White.copy(alpha = 0.06f))),
+                        CircleShape,
+                    ),
+            )
+        }
+        if (barWidth > 0f && pillWidth > 0f && pillHeight > 0f && prepared) {
+            Box(
+                Modifier.offset { IntOffset((center.x - pillWidth / 2f).roundToInt(), gapPx.roundToInt()) }
+                    .size(with(density) { pillWidth.toDp() }, with(density) { pillHeight.toDp() })
                     .graphicsLayer {
-                        val widthScale = restScaleX + (1f - restScaleX) * liftShape
-                        val heightScale = restScaleY + (1f - restScaleY) * liftShape
-                        scaleX = widthScale * (1f + elongation)
-                        scaleY = heightScale * (1f - 0.25f * elongation)
+                        scaleX = (1f + NavTravelW * pressSwell) * budScale
+                        scaleY = (1f + NavTravelH * pressSwell) * budScale
                         alpha = bubbleAlpha
                     }
                     .clip(CircleShape)
                     .liquidGlass(
-                        CircleShape, lerp(W.bg, W.glassHigh, liftClear), blurRadius = 5.dp, bevelWidth = 16.dp, glassThickness = 8.dp,
+                        CircleShape, lerp(W.bg, W.glassHigh, pressClear), blurRadius = 5.dp, bevelWidth = 16.dp, glassThickness = 8.dp,
                         dispersion = 0.9f,
-                        tintAlpha = 0.90f - 0.72f * liftClear,
-                        highlight = 0.35f + 0.80f * liftClear,
-                        press = liftClear,
+                        tintAlpha = 0.90f - 0.72f * pressClear,
+                        highlight = 0.35f + 0.80f * pressClear,
+                        press = pressClear,
                         pressGlow = 0.35f,
-                        chromaticRim = liftClear,
+                        chromaticRim = pressClear,
                     ),
             )
         }
         Row(Modifier.matchParentSize()) {
             items.forEachIndexed { i, item ->
-                val active = i == (if (lifted || settling) hoverIndex else if (settingsSelected) -1 else selectedIndex)
+                val active = i == activeIndex
                 val iconTint by animateColorAsState(if (active) W.accent else W.muted, tween(150), label = "navIcon")
                 val labelColor by animateColorAsState(if (active) W.text else W.muted, tween(150), label = "navLabel")
                 val source = remember { MutableInteractionSource() }
@@ -557,13 +711,10 @@ private fun LiquidNavBar(
                         .clickable(
                             interactionSource = source,
                             indication = null,
-                            enabled = !lifted,
+                            enabled = !lensHeld && !clickGrace,
                             onClickLabel = item.label,
                             role = Role.Tab,
-                        ) {
-                            settling = false
-                            latestOnSelect(i)
-                        },
+                        ) { latestOnSelect(i) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
