@@ -53,7 +53,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -97,7 +96,6 @@ import androidx.compose.ui.unit.sp
 import app.wraith.client.Flags
 import app.wraith.client.L
 import app.wraith.client.Tunnel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
@@ -352,7 +350,6 @@ private val NavBubbleGap = 6.dp
 private const val NavTravelW = 0.12f
 private const val NavTravelH = 0.35f
 private const val NavHoldMs = 100L
-private const val NavGraceMs = 80L
 private const val NavTravelThreshold = 0.06f
 @Suppress("unused")
 private const val NavOptionUnits = 80f
@@ -436,14 +433,12 @@ private fun LiquidNavBar(
 ) {
     val density = LocalDensity.current
     val view = LocalView.current
-    val scope = rememberCoroutineScope()
     val latestOnSelect by rememberUpdatedState(onSelect)
     var barSize by remember { mutableStateOf(IntSize.Zero) }
     var prepared by remember { mutableStateOf(false) }
     var lensHeld by remember { mutableStateOf(false) }
     var lensDragging by remember { mutableStateOf(false) }
     var lensLoops by remember { mutableStateOf(false) }
-    var clickGrace by remember { mutableStateOf(false) }
     val center = remember { NavSpring(0f) }
     val press = remember { NavSpring(0f) }
     val bud = remember { NavSpring(1f) }
@@ -584,55 +579,27 @@ private fun LiquidNavBar(
                     var lastX = downX
                     var lastHover = downIndex
                     var holdDeadline = if (openedOnSelected) null else SystemClock.uptimeMillis() + NavHoldMs
+                    var completed = false
 
-                    if (openedOnSelected) {
-                        lensHeld = true
-                        lensDragging = false
-                        centerGoal = localCenter(downIndex)
-                        lensLoops = true
-                    }
-
-                    while (true) {
-                        val deadline = holdDeadline
-                        val event = if (deadline == null) {
-                            awaitPointerEvent()
-                        } else {
-                            val remaining = deadline - SystemClock.uptimeMillis()
-                            if (remaining <= 0L) null else withTimeoutOrNull(remaining) { awaitPointerEvent() }
-                        }
-                        if (event == null) {
-                            // HOLD elapsed on another option: glass grows out of the press.
-                            val ax = localClamp(lastX)
-                            center.x = ax
-                            center.velocity = 0f
-                            centerGoal = ax
-                            press.x = 1f
-                            press.velocity = 0f
-                            bud.x = 0f
-                            bud.velocity = 0f
+                    try {
+                        if (openedOnSelected) {
                             lensHeld = true
                             lensDragging = false
+                            centerGoal = localCenter(downIndex)
                             lensLoops = true
-                            opened = true
-                            lastHover = localIndex(ax)
-                            if (!settingsSelected) {
-                                echoCenter = centerOf(selectedIndex)
-                                echoToken++
+                        }
+
+                        while (true) {
+                            val deadline = holdDeadline
+                            val event = if (deadline == null) {
+                                awaitPointerEvent()
+                            } else {
+                                val remaining = deadline - SystemClock.uptimeMillis()
+                                if (remaining <= 0L) null else withTimeoutOrNull(remaining) { awaitPointerEvent() }
                             }
-                            holdDeadline = null
-                            continue
-                        }
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        val x = change.position.x
-                        if (!change.pressed) {
-                            lastX = x
-                            if (opened) change.consume()
-                            break
-                        }
-                        if (!moved && abs(x - downX) > dragSlop) {
-                            moved = true
-                            if (!opened) {
-                                val ax = localClamp(x)
+                            if (event == null) {
+                                // HOLD elapsed on another option: glass grows out of the press.
+                                val ax = localClamp(lastX)
                                 center.x = ax
                                 center.velocity = 0f
                                 centerGoal = ax
@@ -641,44 +608,72 @@ private fun LiquidNavBar(
                                 bud.x = 0f
                                 bud.velocity = 0f
                                 lensHeld = true
-                                opened = true
+                                lensDragging = false
                                 lensLoops = true
+                                opened = true
                                 lastHover = localIndex(ax)
                                 if (!settingsSelected) {
                                     echoCenter = centerOf(selectedIndex)
                                     echoToken++
                                 }
+                                holdDeadline = null
+                                continue
                             }
-                            lensDragging = true
-                            holdDeadline = null
-                        }
-                        if (opened) {
-                            if (moved) {
-                                centerGoal = localClamp(x)
-                                lensLoops = true
-                                val hover = localIndex(x)
-                                if (hover != lastHover) {
-                                    lastHover = hover
-                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            val x = change.position.x
+                            if (!change.pressed) {
+                                lastX = x
+                                // Clean taps and holds are left to the tab's clickable; only a drag
+                                // selects from here, so keep its closing click out of the way.
+                                if (opened && moved) change.consume()
+                                break
+                            }
+                            if (!moved && abs(x - downX) > dragSlop) {
+                                moved = true
+                                if (!opened) {
+                                    val ax = localClamp(x)
+                                    center.x = ax
+                                    center.velocity = 0f
+                                    centerGoal = ax
+                                    press.x = 1f
+                                    press.velocity = 0f
+                                    bud.x = 0f
+                                    bud.velocity = 0f
+                                    lensHeld = true
+                                    opened = true
+                                    lensLoops = true
+                                    lastHover = localIndex(ax)
+                                    if (!settingsSelected) {
+                                        echoCenter = centerOf(selectedIndex)
+                                        echoToken++
+                                    }
+                                }
+                                lensDragging = true
+                                holdDeadline = null
+                            }
+                            if (opened) {
+                                if (moved) {
+                                    centerGoal = localClamp(x)
+                                    lensLoops = true
+                                    val hover = localIndex(x)
+                                    if (hover != lastHover) {
+                                        lastHover = hover
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    }
+                                    change.consume()
                                 }
                             }
-                            change.consume()
+                            lastX = x
                         }
-                        lastX = x
-                    }
-
-                    if (opened) {
-                        val hover = localIndex(lastX)
-                        lensHeld = false
-                        lensDragging = false
-                        centerGoal = localCenter(hover)
-                        lensLoops = true
-                        if (hover != selectedIndex) latestOnSelect(hover)
-                        // GRACE: keep the tab clickables quiet for a trailing click from this press.
-                        clickGrace = true
-                        scope.launch {
-                            delay(NavGraceMs)
-                            clickGrace = false
+                        completed = true
+                    } finally {
+                        if (opened) {
+                            val hover = localIndex(lastX)
+                            lensHeld = false
+                            lensDragging = false
+                            centerGoal = if (completed) localCenter(hover) else localCenter(selectedIndex)
+                            lensLoops = true
+                            if (completed && (hover != selectedIndex || settingsSelected)) latestOnSelect(hover)
                         }
                     }
                 }
@@ -735,7 +730,7 @@ private fun LiquidNavBar(
                         .clickable(
                             interactionSource = source,
                             indication = null,
-                            enabled = !lensHeld && !clickGrace,
+                            enabled = !lensDragging,
                             onClickLabel = item.label,
                             role = Role.Tab,
                         ) { latestOnSelect(i) },

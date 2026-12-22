@@ -52,6 +52,8 @@ private val PHRASES = listOf(
     "Интернет как был" to "The internet as it was", "Сигнал чистый" to "The signal is clean", "Пакеты в пути" to "Packets on their way",
     "Здесь никого нет" to "Nobody here", "Ночной режим сети" to "The net after dark", "Свобода по умолчанию" to "Freedom by default",
     "Тише воды" to "Still waters", "Мир без замков" to "A world without locks", "Связь держится" to "The line holds",
+    // Android-only easter egg: always English, even in the Russian UI.
+    "Into the Unknown" to "Into the Unknown",
 )
 
 /** A short line for the home screen; another one every 30 minutes (the same on every Wraith). */

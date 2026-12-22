@@ -22,6 +22,7 @@ The bottom navigation follows the GlassLens interaction model from [bilalgursen/
 - Pressing the selected tab opens the clear lens in place immediately.
 - Holding another tab for 100 ms, or dragging more than 4 dp, grows clear glass out of the press. The old highlight fades over 140 ms. The lens follows the finger, highlights the tab beneath it and ticks haptically at tab boundaries.
 - Release selects the tab under the lens and settles it into that tab's resting pill.
+- Clean taps and holds stay native clickable targets, so selecting the already-selected tab — for example, returning from Settings to it — works immediately. A cancelled gesture closes the lens instead of leaving it open.
 - Geometry: the bubble starts as the resting pill; while pressed/travelling it swells by +12% width and +35% height.
 - Springs: press 16/0.6, slide 14/0.75, drag 40/0.999 (omega / zeta). The bubble switches back to the resting pill once it is within 6% of the target.
 - Haptic ticks are emitted on tab-boundary crossings.
