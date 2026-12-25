@@ -131,7 +131,7 @@ private fun RootPage(m: AppModel, s: JSONObject) {
         item {
             Column(Modifier.statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp)) {
                 Text(L.t("Настройки", "Settings"), color = W.text, style = MaterialTheme.typography.headlineMedium)
-                Text("Wraith ${WraithApp.VERSION} · " + L.t("большое обновление", "big update") + " · Xray", color = W.muted, style = MaterialTheme.typography.bodySmall)
+                Text("Wraith ${WraithApp.VERSION} · Xray", color = W.muted, style = MaterialTheme.typography.bodySmall)
             }
         }
         section(L.t("Подключение", "Connection")) {
@@ -174,8 +174,8 @@ private fun RootPage(m: AppModel, s: JSONObject) {
             SettingRow(L.t("Команды wraith://", "wraith:// commands"), null, Ic.Link) { m.pages += "schemes" }
             Divider()
             SettingRow(L.t("О Wraith", "About Wraith"), null, Ic.Info) {
-                m.info = "Wraith ${WraithApp.VERSION} — " + L.t("большое обновление", "big update") to L.t("Клиент для VLESS, VMess, Trojan, Shadowsocks, Hysteria2 и WireGuard на ядре Xray.\n\nЧто нового в 0.14.0: Liquid Glass по всему интерфейсу, интерактивное стекло на нажатие, GlassLens-навигация, анимации на нативной частоте до 120 Гц и исправление Matrix.\n\nНикакой статистики об использовании не собирается. Обновления проверяются через GitHub, в запросе только версия приложения.\n\nЛицензия GPL-3.0-or-later. Xray-core — MPL-2.0, libXray — MIT, флаги — flag-icons (MIT), GlassLens — bilalgursen/liquid-glass (MIT).",
-                    "A client for VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and WireGuard on the Xray core.\n\nWhat's new in 0.14.0: Liquid Glass throughout, interactive press glass, GlassLens navigation, native refresh-rate animations up to 120 Hz, and the Matrix refresh-rate fix.\n\nNo usage statistics are collected. Updates are checked on GitHub; the request carries only the app version.\n\nLicence GPL-3.0-or-later. Xray-core — MPL-2.0, libXray — MIT, flags — flag-icons (MIT), GlassLens — bilalgursen/liquid-glass (MIT).")
+                m.info = "Wraith ${WraithApp.VERSION}" to L.t("Клиент для VLESS, VMess, Trojan, Shadowsocks, Hysteria2 и WireGuard на ядре Xray.\n\nЧто нового в 0.15.0: стекло переделано. Панель навигации преломляет всё, что под ней прокручивается, линза изгибает иконки и подписи, а карточки и диалоги стали непрозрачными, чтобы текст легче читался.\n\nНикакой статистики об использовании не собирается. Обновления проверяются через GitHub, в запросе только версия приложения.\n\nЛицензия GPL-3.0-or-later. Xray-core — MPL-2.0, libXray — MIT, флаги — flag-icons (MIT), GlassLens — bilalgursen/liquid-glass (MIT).",
+                    "A client for VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and WireGuard on the Xray core.\n\nWhat's new in 0.15.0: the glass is redone. The navigation refracts everything that scrolls under it, its lens bends the icons and labels, and cards and dialogs are now opaque, so text is easier to read.\n\nNo usage statistics are collected. Updates are checked on GitHub; the request carries only the app version.\n\nLicence GPL-3.0-or-later. Xray-core — MPL-2.0, libXray — MIT, flags — flag-icons (MIT), GlassLens — bilalgursen/liquid-glass (MIT).")
             }
         }
     }
@@ -193,8 +193,7 @@ private fun Segmented(values: List<String>, labels: List<String>, current: Strin
     val source = remember { MutableInteractionSource() }
     val press = rememberGlassPress(source)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).scale(1f + 0.02f * press.amount).clip(CircleShape)
-        .liquidGlass(CircleShape, W.glass, blurRadius = 4.dp, bevelWidth = 14.dp, glassThickness = 7.dp, tintAlpha = 0.55f,
-            press = press.clear, pressTouch = null).padding(4.dp)) {
+        .solidSurface(W.surface, press).padding(4.dp)) {
         values.forEachIndexed { i, v ->
             val on = v == current
             Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if (on) W.accent else Color.Transparent)
@@ -541,9 +540,7 @@ private fun AppearancePage(m: AppModel, s: JSONObject) {
                     val source = remember { MutableInteractionSource() }
                     val press = rememberGlassPress(source)
                     Column(Modifier.scale(1f + 0.035f * press.amount).clip(shape)
-                        .liquidGlass(shape, if (on) W.glassHigh else W.glass, blurRadius = 4.dp, bevelWidth = 12.dp, glassThickness = 6.dp,
-                            tintAlpha = if (on) 1f else 0.55f, highlight = if (on) 0f else 1f,
-                            press = press.clear, pressTouch = press.touch)
+                        .solidSurface(if (on) W.surfaceHigh else W.surface, press)
                         .then(if (on) Modifier.border(2.dp, color, shape) else Modifier)
                         .clickable(source, null) { m.setting("accent", key) }.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(34.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) { if (on) Icon(Ic.Check, null, Modifier.size(18.dp), tint = Color.Black.copy(alpha = 0.7f)) }
@@ -571,7 +568,7 @@ private fun accentName(key: String) = when (key) {
 }
 
 @Composable
-private fun sliderColors() = SliderDefaults.colors(thumbColor = W.accent, activeTrackColor = W.accent, inactiveTrackColor = W.glassHigh)
+private fun sliderColors() = SliderDefaults.colors(thumbColor = W.accent, activeTrackColor = W.accent, inactiveTrackColor = W.surfaceHigh)
 
 @Composable
 private fun LogsPage(m: AppModel) {
@@ -583,7 +580,7 @@ private fun LogsPage(m: AppModel) {
         IconBtn(Ic.Copy, L.t("Скопировать", "Copy")) { m.copy(text) }
     }) {
         item {
-            Glass(Modifier.fillMaxWidth().padding(16.dp), RoundedCornerShape(22.dp)) {
+            Card(Modifier.fillMaxWidth().padding(16.dp), RoundedCornerShape(22.dp)) {
                 Text(text.ifBlank { L.t("Пусто", "Empty") }, Modifier.padding(16.dp), color = W.text, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 15.sp)
             }
         }

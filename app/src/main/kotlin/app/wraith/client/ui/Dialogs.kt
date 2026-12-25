@@ -95,8 +95,7 @@ fun Overlays(m: AppModel) {
             val source = remember { MutableInteractionSource() }
             val press = rememberGlassPress(source)
             Row(Modifier.scale(1f + 0.02f * press.amount).clip(shape)
-                .liquidGlass(shape, W.glassHigh, blurRadius = 5.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = 0.65f,
-                    press = press.clear, pressTouch = press.touch)
+                .liquidGlass(shape, tintAlpha = 0.66f, press = press)
                 .clickable(source, null) { m.message = null }.padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (m.busy != null) { CircularProgressIndicator(Modifier.size(18.dp), color = W.accent, strokeWidth = 2.dp); Spacer(Modifier.width(12.dp)) }
@@ -106,14 +105,14 @@ fun Overlays(m: AppModel) {
     }
 
     m.confirm?.let { c ->
-        GlassAlertDialog(onDismissRequest = { m.confirm = null },
+        WraithDialog(onDismissRequest = { m.confirm = null },
             title = { Text(c.title, color = W.text) }, text = { Text(c.text, color = W.muted) },
             confirmButton = { TextButton({ m.confirm = null; try { c.run() } catch (e: Exception) { m.error(e) } }) { Text(c.action, color = if (c.danger) W.bad else W.accent) } },
             dismissButton = { TextButton({ m.confirm = null }) { Text(L.t("Отмена", "Cancel"), color = W.muted) } })
     }
 
     m.info?.let { (title, text) ->
-        GlassAlertDialog(onDismissRequest = { m.info = null },
+        WraithDialog(onDismissRequest = { m.info = null },
             title = { Text(title, color = W.text) },
             text = { SelectionContainer { Text(text, Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), color = W.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace) } },
             confirmButton = { TextButton({ m.info = null }) { Text(L.t("Готово", "Done"), color = W.accent) } },
@@ -123,7 +122,7 @@ fun Overlays(m: AppModel) {
     m.input?.let { spec -> InputDialog(m, spec) }
 
     m.choice?.let { c ->
-        GlassSheet({ m.choice = null }) {
+        WraithSheet({ m.choice = null }) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
                 Text(c.title, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = W.text, style = MaterialTheme.typography.titleLarge)
                 c.labels.forEachIndexed { i, label ->
@@ -138,7 +137,7 @@ fun Overlays(m: AppModel) {
     }
 
     m.sheet?.let { sh ->
-        GlassSheet({ m.sheet = null }) {
+        WraithSheet({ m.sheet = null }) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
                 Text(sh.title, Modifier.padding(horizontal = 24.dp), color = W.text, style = MaterialTheme.typography.titleLarge, maxLines = 2)
                 if (sh.subtitle.isNotEmpty()) Text(sh.subtitle, Modifier.padding(horizontal = 24.dp), color = W.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
@@ -168,14 +167,14 @@ fun Overlays(m: AppModel) {
                 Bitmap.createBitmap(pixels, side, side, Bitmap.Config.RGB_565).asImageBitmap()
             } catch (_: Exception) { null }
         }
-        GlassAlertDialog(onDismissRequest = { m.qr = null },
+        WraithDialog(onDismissRequest = { m.qr = null },
             title = { Text(L.t("QR-код", "QR code"), color = W.text) },
             text = { if (bitmap != null) Image(bitmap, null, Modifier.fillMaxWidth().aspectRatio(1f), filterQuality = FilterQuality.None) else Text(L.t("Конфигурация слишком большая для QR. Скопируйте её текстом.", "The configuration is too large for a QR code. Copy it as text."), color = W.muted) },
             confirmButton = { TextButton({ m.qr = null }) { Text(L.t("Готово", "Done"), color = W.accent) } })
     }
 
     m.update?.let { r ->
-        GlassAlertDialog(onDismissRequest = { m.update = null },
+        WraithDialog(onDismissRequest = { m.update = null },
             title = { Text(L.t("Доступна версия ", "Version available: ") + r.name, color = W.text) },
             text = { Text(r.notes.ifEmpty { L.t("Новая версия Wraith.", "A new Wraith version.") }, Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), color = W.muted) },
             confirmButton = { TextButton({ m.downloadUpdate(r) }) { Text(L.t("Обновить", "Update"), color = W.accent) } },
@@ -185,12 +184,12 @@ fun Overlays(m: AppModel) {
     m.download?.let { (done, total) ->
         Dialog({}, DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
             WithoutLiquidGlassBackdrop {
-                Glass(Modifier.fillMaxWidth(), RoundedCornerShape(28.dp), W.glassHigh) {
+                Card(Modifier.fillMaxWidth(), RoundedCornerShape(28.dp)) {
                     Column(Modifier.padding(24.dp)) {
                         Text(L.t("Загрузка обновления", "Downloading the update"), color = W.text, style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(16.dp))
-                        if (total > 0) LinearProgressIndicator({ (done.toFloat() / total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = W.accent, trackColor = W.glass)
-                        else LinearProgressIndicator(Modifier.fillMaxWidth(), color = W.accent, trackColor = W.glass)
+                        if (total > 0) LinearProgressIndicator({ (done.toFloat() / total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = W.accent, trackColor = W.surfaceHigh)
+                        else LinearProgressIndicator(Modifier.fillMaxWidth(), color = W.accent, trackColor = W.surfaceHigh)
                         Spacer(Modifier.height(10.dp))
                         Text(formatBytes(done) + if (total > 0) L.t(" из ", " of ") + formatBytes(total) else "", color = W.muted, style = MaterialTheme.typography.bodySmall)
                     }
@@ -201,7 +200,7 @@ fun Overlays(m: AppModel) {
 }
 
 @Composable
-private fun GlassAlertDialog(
+private fun WraithDialog(
     onDismissRequest: () -> Unit,
     confirmButton: @Composable () -> Unit,
     title: @Composable (() -> Unit)? = null,
@@ -213,7 +212,7 @@ private fun GlassAlertDialog(
         AlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = confirmButton,
-            modifier = Modifier.clip(shape).glassOverlay(shape, W.glassHigh, tintAlpha = 0.86f),
+            modifier = Modifier.clip(shape).solidSurface(W.surface),
             dismissButton = dismissButton,
             title = title,
             text = text,
@@ -225,7 +224,7 @@ private fun GlassAlertDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GlassSheet(
+private fun WraithSheet(
     onDismissRequest: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -239,7 +238,7 @@ private fun GlassSheet(
             scrimColor = Color.Black.copy(alpha = 0.42f),
             dragHandle = null,
         ) {
-            Column(Modifier.fillMaxWidth().clip(shape).glassOverlay(shape, W.glassHigh, tintAlpha = 0.86f)) {
+            Column(Modifier.fillMaxWidth().clip(shape).solidSurface(W.surface)) {
                 Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.35f)))
                 }
@@ -259,7 +258,7 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(focusedBorderColor 
 private fun InputDialog(m: AppModel, spec: Input) {
     var value by remember(spec) { mutableStateOf(spec.value) }
     var error by remember(spec) { mutableStateOf<String?>(null) }
-    GlassAlertDialog(onDismissRequest = { m.input = null },
+    WraithDialog(onDismissRequest = { m.input = null },
         title = { Text(spec.title, color = W.text, style = MaterialTheme.typography.titleMedium) },
         text = {
             OutlinedTextField(value, { value = it; error = null }, Modifier.fillMaxWidth().then(if (spec.multiline) Modifier.heightIn(min = 140.dp) else Modifier),
@@ -273,7 +272,7 @@ private fun InputDialog(m: AppModel, spec: Input) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ImportSheet(m: AppModel, text: String) {
-    GlassSheet({ m.importText = null }) {
+    WraithSheet({ m.importText = null }) {
         val focus = LocalFocusManager.current
         Column(Modifier.navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
             Text(L.t("Новое подключение", "New connection"), color = W.text, style = MaterialTheme.typography.titleLarge)
@@ -305,7 +304,7 @@ private fun EditorDialog(m: AppModel, e: Editor) {
         WithoutLiquidGlassBackdrop {
             Column(Modifier.fillMaxSize().background(W.bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBtn(Ic.Back, L.t("Назад", "Back")) { m.editor = null }
+                    IconBtn(Ic.Back, L.t("Назад", "Back"), solid = true) { m.editor = null }
                     Spacer(Modifier.width(12.dp))
                     Text(e.title, Modifier.weight(1f), color = W.text, style = MaterialTheme.typography.titleLarge, maxLines = 2)
                 }
@@ -331,7 +330,7 @@ private fun RuleDialog(m: AppModel, index: Int, original: org.json.JSONObject?) 
     var kind by remember { mutableStateOf(original?.optString("kind")?.takeIf { it in RoutingConfig.KINDS } ?: "domain_suffix") }
     var action by remember { mutableStateOf(original?.optString("action", "proxy") ?: "proxy") }
     var error by remember { mutableStateOf<String?>(null) }
-    GlassAlertDialog(onDismissRequest = { m.ruleEdit = null },
+    WraithDialog(onDismissRequest = { m.ruleEdit = null },
         title = { Text(if (original == null) L.t("Новое правило", "New rule") else L.t("Правило", "Rule"), color = W.text) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -365,8 +364,7 @@ private fun Tag(text: String, on: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val press = rememberGlassPress(source)
     Text(text, Modifier.scale(1f + 0.04f * press.amount).clip(CircleShape)
-        .liquidGlass(CircleShape, if (on) W.accent else W.glass, blurRadius = 3.dp, bevelWidth = 9.dp, glassThickness = 5.dp,
-            tintAlpha = if (on) 0.85f else 0.55f, press = press.clear, pressTouch = press.touch)
+        .solidSurface(if (on) W.accent else W.surfaceHigh, press)
         .clickable(source, null, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
         color = if (on) W.onAccent else W.text, style = MaterialTheme.typography.labelMedium)
 }

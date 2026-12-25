@@ -115,8 +115,7 @@ internal fun QrScanner(activity: Activity, onClose: () -> Unit, onResult: (Strin
                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconBtn(Ic.Close, L.t("Закрыть", "Close"), onClick = onClose)
                     Text(L.t("Сканировать QR-код", "Scan QR code"), Modifier.weight(1f).padding(horizontal = 12.dp), color = W.text, style = MaterialTheme.typography.titleMedium)
-                    if (camera && hasFlash) IconBtn(Ic.Bolt, if (torch) L.t("Выключить фонарик", "Turn flash off") else L.t("Включить фонарик", "Turn flash on"),
-                        tint = if (torch) W.onAccent else W.text, background = if (torch) W.accent else W.glass) { torch = !torch }
+                    if (camera && hasFlash) IconBtn(Ic.Bolt, if (torch) L.t("Выключить фонарик", "Turn flash off") else L.t("Включить фонарик", "Turn flash on"), active = torch) { torch = !torch }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {

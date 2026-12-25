@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -64,6 +65,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,8 +74,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -89,6 +91,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -107,22 +110,22 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Translucent dark surface with a hairline edge: readable over any photo. */
+/** Floating control over the wallpaper. Cards of the content layer are [Card]s. */
 @Composable
-fun Glass(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(28.dp), color: Color = W.glass, press: GlassPress = GlassPress.None, content: @Composable BoxScope.() -> Unit) {
-    Box(modifier.clip(shape).liquidGlass(shape, color, press = press.clear, pressTouch = press.touch), content = content)
+fun Glass(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(28.dp), press: GlassPress = GlassPress.None, content: @Composable BoxScope.() -> Unit) {
+    Box(modifier.clip(shape).liquidGlass(shape, press = press), content = content)
 }
 
 @Composable
-fun GlassColumn(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(28.dp), padding: Dp = 0.dp, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.clip(shape).liquidGlass(shape, W.glass).padding(padding), content = content)
+fun Card(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(26.dp), content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.clip(shape).solidSurface(W.surface), content = content)
 }
 
 /** Status chip of the home screen: optional icon or live dot, then one line of text that never wraps. */
 @Composable
 fun Chip(text: String, icon: ImageVector? = null, dot: Color? = null, pulse: Boolean = false, tint: Color = W.text, modifier: Modifier = Modifier, compact: Boolean = false) {
     val shape = RoundedCornerShape(14.dp)
-    Row(modifier.clip(shape).liquidGlass(shape, W.glass, blurRadius = 3.dp, bevelWidth = 9.dp, glassThickness = 5.dp, tintAlpha = 0.5f)
+    Row(modifier.clip(shape).liquidGlass(shape, GlassStyle.Control)
         .padding(horizontal = if (compact) 6.dp else 12.dp, vertical = if (compact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         if (dot != null) {
@@ -139,7 +142,7 @@ fun Chip(text: String, icon: ImageVector? = null, dot: Color? = null, pulse: Boo
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp), color = W.accent, style = androidx.compose.material3.MaterialTheme.typography.labelMedium)
+    Text(text, modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp), color = W.muted, style = androidx.compose.material3.MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
 }
 
 /** One line of a settings group. */
@@ -174,36 +177,36 @@ fun SwitchRow(title: String, subtitle: String? = null, icon: ImageVector? = null
     }) { onChange(!checked) }
 }
 
-/** A group of rows on one glass card with hairline separators. */
+/** A group of rows on one opaque card with hairline separators. */
 @Composable
 fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    GlassColumn(modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(26.dp), content = content)
+    Card(modifier.fillMaxWidth().padding(horizontal = 16.dp), content = content)
 }
 
 @Composable
-fun Divider() { Box(Modifier.fillMaxWidth().padding(start = 68.dp).height(1.dp).background(W.stroke)) }
+fun Divider() { Box(Modifier.fillMaxWidth().padding(start = 68.dp).height(0.5.dp).background(W.stroke)) }
 
+/** Round button: glass in a toolbar, [solid] inside the content or a dialog. [active] fills it with the accent. */
 @Composable
-fun IconBtn(icon: ImageVector, description: String, tint: Color = W.text, background: Color = W.glass, size: Dp = 44.dp, onClick: () -> Unit) {
+fun IconBtn(icon: ImageVector, description: String, active: Boolean = false, solid: Boolean = false, size: Dp = 44.dp, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val press = rememberGlassPress(src)
     Box(Modifier.size(size).scale(1f + 0.045f * press.amount).clip(CircleShape)
-        .liquidGlass(CircleShape, background, blurRadius = 3.dp, bevelWidth = 10.dp, glassThickness = 5.dp, tintAlpha = 0.5f,
-            press = press.clear, pressTouch = press.touch)
+        .then(if (solid) Modifier.solidSurface(if (active) W.accent else W.surfaceHigh, press)
+            else Modifier.liquidGlass(CircleShape, GlassStyle.Control, if (active) W.accent else W.glassTint, if (active) 0.86f else GlassStyle.Control.tintAlpha, press))
         .clickable(src, null, onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, description, Modifier.size(size * 0.48f), tint = tint)
+        Icon(icon, description, Modifier.size(size * 0.48f), tint = if (active) W.onAccent else W.text)
     }
 }
 
-/** Pill button: filled with the accent, or glass. */
+/** Pill button of the content layer: filled with the accent, or a quiet raised fill. */
 @Composable
 fun Pill(text: String, icon: ImageVector? = null, filled: Boolean = false, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val press = rememberGlassPress(src)
     androidx.compose.foundation.layout.Row(
         modifier.scale(1f + 0.035f * press.amount).heightIn(min = 52.dp).clip(CircleShape)
-            .liquidGlass(CircleShape, if (filled) W.accent else W.glass, blurRadius = 4.dp, bevelWidth = 12.dp, glassThickness = 6.dp, tintAlpha = if (filled) 0.8f else 0.55f,
-                press = press.clear, pressTouch = press.touch)
+            .solidSurface(if (filled) W.accent.copy(alpha = if (enabled) 1f else 0.4f).compositeOver(W.surface) else W.surfaceHigh, press)
             .clickable(src, null, enabled = enabled, onClick = onClick).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
@@ -220,7 +223,7 @@ fun FlagBadge(code: String, fallback: String, size: Dp = 44.dp, selected: Boolea
     val bitmap: ImageBitmap? = remember(code) { Flags.bitmap(ctx, code)?.asImageBitmap() }
     val ring = if (selected) W.accent else W.stroke
     val shape = RoundedCornerShape(size * 0.32f)
-    Box(Modifier.size(size).clip(shape).background(W.glassHigh), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).clip(shape).background(W.surfaceHigh), contentAlignment = Alignment.Center) {
         // флаг — на весь квадрат; рамка рисуется поверх, чтобы её не перекрыть
         if (bitmap != null) Image(bitmap, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop,
             filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
@@ -290,7 +293,8 @@ fun ConnectButton(state: Int, enabled: Boolean, rxRate: Long, txRate: Long, modi
     val src = remember { MutableInteractionSource() }
     val press = rememberGlassPress(src)
     val on = state == Tunnel.CONNECTED; val busy = state == Tunnel.CONNECTING || state == Tunnel.STOPPING
-    val fill by animateColorAsState(when { on -> W.accent; busy -> W.accent.copy(alpha = 0.55f); else -> W.glassHigh }, tween(450), label = "fill")
+    val fill by animateColorAsState(when { on -> W.accent; busy -> W.accent; else -> W.glassTint }, tween(450), label = "fill")
+    val fillAlpha by animateFloatAsState(when { on -> 0.84f; busy -> 0.62f; else -> 0.40f }, tween(450), label = "fillAlpha")
     val ink by animateColorAsState(if (on || busy) W.onAccent else W.accent, tween(450), label = "ink")
     fun level(rate: Long) = (kotlin.math.log10(1f + rate / 1024f) / 4f).coerceIn(0f, 1f) // 0 quiet … 1 at ~10 MB/s
     // Phase speeds in radians per second and heights in dp: resting, running while connecting, by traffic when on.
@@ -309,8 +313,7 @@ fun ConnectButton(state: Int, enabled: Boolean, rxRate: Long, txRate: Long, modi
     val label = when { on -> L.t("Отключиться", "Disconnect"); busy -> L.t("Подключение…", "Connecting…"); else -> L.t("Подключиться", "Connect") }
     Box(
         modifier.fillMaxWidth().height(80.dp).scale(1f + 0.025f * press.amount).clip(CircleShape)
-            .liquidGlass(CircleShape, fill, blurRadius = 7.dp, bevelWidth = 18.dp, glassThickness = 10.dp, tintAlpha = if (on) 0.78f else 0.55f,
-                press = press.clear, pressTouch = press.touch)
+            .liquidGlass(CircleShape, GlassStyle.Regular, fill, fillAlpha, press)
             .semantics { contentDescription = label; role = Role.Button }
             .clickable(src, null, enabled = enabled) {
                 if (Build.VERSION.SDK_INT >= 30) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) else view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -345,16 +348,14 @@ data class NavItem(val icon: ImageVector, val label: String)
 /** Floating navigation: a glass capsule for the main sections and a separate round settings button. */
 private val NavBarHeight = 72.dp
 private val NavBubbleGap = 6.dp
+private val NavShadow = 10.dp
+private const val NavRestAlpha = 0.13f
 
 // Behaviour and timings mirror bilalgursen/liquid-glass GlassLens (MIT).
 private const val NavTravelW = 0.12f
 private const val NavTravelH = 0.35f
 private const val NavHoldMs = 100L
 private const val NavTravelThreshold = 0.06f
-@Suppress("unused")
-private const val NavOptionUnits = 80f
-@Suppress("unused")
-private const val NavOptics = (NavOptionUnits * 1.35f) / 120f
 
 private class NavSpring(initial: Float) {
     var x by mutableFloatStateOf(initial)
@@ -401,27 +402,23 @@ fun FloatingNav(items: List<NavItem>, selected: Int, settingsSelected: Boolean, 
     androidx.compose.foundation.layout.Row(modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         LiquidNavBar(items, selected, settingsSelected, onSelect, Modifier.weight(1f).height(NavBarHeight))
         Spacer(Modifier.width(12.dp))
-        val settingsColor = if (settingsSelected) W.accent else W.glassHigh
-        Box(Modifier.size(NavBarHeight).scale(1f + 0.04f * settingsPress.amount).clip(CircleShape)
-            .liquidGlass(CircleShape, settingsColor, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = if (settingsSelected) 0.8f else 0.5f,
-                press = settingsPress.clear, pressTouch = settingsPress.touch)
+        Box(Modifier.size(NavBarHeight).scale(1f + 0.04f * settingsPress.amount).shadow(NavShadow, CircleShape, clip = false).clip(CircleShape)
+            .liquidGlass(CircleShape, press = settingsPress)
             .clickable(settingsSource, null, onClickLabel = L.t("Настройки", "Settings"), role = Role.Button, onClick = onSettings),
             contentAlignment = Alignment.Center) {
-            Icon(Ic.Settings, L.t("Настройки", "Settings"), Modifier.size(24.dp), tint = if (settingsSelected) W.onAccent else W.muted)
+            val rest by animateFloatAsState(if (settingsSelected) 1f else 0f, tween(160), label = "settingsRest")
+            Box(Modifier.size(NavBarHeight - NavBubbleGap * 2).clip(CircleShape).background(Color.White.copy(alpha = NavRestAlpha * rest)))
+            Icon(Ic.Settings, L.t("Настройки", "Settings"), Modifier.size(24.dp), tint = if (settingsSelected) W.accent else W.text)
         }
     }
 }
 
 /**
- * The tab capsule. Every tab shows an icon and a label; the selected one rests in a dark pill.
- * Holding a tab lifts that pill into a clear glass lens that can be dragged across the bar.
- * Icons and labels stay above the lens, and release selects the tab under the lens.
- */
-/**
- * The tab capsule. Every tab shows an icon and a label; the selected one rests in a dark glass
- * pill. Selecting another tab, holding the selected one, or holding/dragging another tab all use
+ * The tab capsule. Every tab shows an icon and a label; the selected one rests on a flat
+ * light pill. Selecting another tab, holding the selected one, or holding/dragging another tab all use
  * the same clear lens: it swells by GlassLens' +12% width / +35% height, follows the finger while
- * dragged, and frosts back into the resting pill when it lands.
+ * dragged, and settles back into the resting pill when it lands. The bar with its icons is recorded
+ * as a picture, so the lens lies above it and bends the icons and labels as well as the page.
  */
 @Composable
 private fun LiquidNavBar(
@@ -433,6 +430,8 @@ private fun LiquidNavBar(
 ) {
     val density = LocalDensity.current
     val view = LocalView.current
+    val page = LocalLiquidGlassBackdrop.current
+    val barPicture = rememberLiquidGlassBackdrop()
     val latestOnSelect by rememberUpdatedState(onSelect)
     var barSize by remember { mutableStateOf(IntSize.Zero) }
     var prepared by remember { mutableStateOf(false) }
@@ -488,7 +487,7 @@ private fun LiquidNavBar(
             prepared = true
         }
         // Respect the system "Remove animations / Reduce Motion" setting: the highlight jumps.
-        if (ValueAnimator.getDurationScale() == 0f) {
+        if (!ValueAnimator.areAnimatorsEnabled()) {
             center.x = selectedCenter
             center.velocity = 0f
             centerGoal = selectedCenter
@@ -517,7 +516,7 @@ private fun LiquidNavBar(
             }
             val dt = ((now - previous) / 1_000_000_000f).coerceIn(0f, 0.05f)
             previous = now
-            if (ValueAnimator.getDurationScale() == 0f) {
+            if (!ValueAnimator.areAnimatorsEnabled()) {
                 center.x = centerGoal
                 center.velocity = 0f
                 press.x = 0f
@@ -547,10 +546,10 @@ private fun LiquidNavBar(
     val lensIndex = indexAt(center.x)
     val lensShown = lensHeld || traveling || press.x > 0.5f
     val activeIndex = if (lensShown) lensIndex else if (settingsSelected) -1 else selectedIndex
-    val bubbleAlpha by animateFloatAsState(
+    val restAlpha by animateFloatAsState(
         targetValue = if (settingsSelected && !lensHeld && press.x < 0.01f) 0f else 1f,
         animationSpec = tween(160),
-        label = "navBubbleAlpha",
+        label = "navRestAlpha",
     )
 
     Box(
@@ -569,7 +568,7 @@ private fun LiquidNavBar(
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (ValueAnimator.getDurationScale() == 0f) return@awaitEachGesture
+                    if (!ValueAnimator.areAnimatorsEnabled()) return@awaitEachGesture
                     val pointerId = down.id
                     val downX = down.position.x
                     val downIndex = localIndex(downX)
@@ -679,76 +678,63 @@ private fun LiquidNavBar(
                 }
             },
     ) {
-        Box(
-            Modifier.matchParentSize().clip(CircleShape)
-                .liquidGlass(CircleShape, W.glassHigh, blurRadius = 6.dp, bevelWidth = 16.dp, glassThickness = 8.dp, tintAlpha = 0.5f),
-        )
-        if (barWidth > 0f && pillWidth > 0f && pillHeight > 0f && echoAlpha.value > 0.001f) {
-            Box(
-                Modifier.offset { IntOffset((echoCenter - pillWidth / 2f).roundToInt(), gapPx.roundToInt()) }
-                    .size(with(density) { pillWidth.toDp() }, with(density) { pillHeight.toDp() })
-                    .graphicsLayer { alpha = echoAlpha.value }
-                    .clip(CircleShape)
-                    .background(W.bg.copy(alpha = 0.62f))
-                    .border(
-                        1.dp,
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent, Color.White.copy(alpha = 0.06f))),
-                        CircleShape,
-                    ),
-            )
-        }
-        if (barWidth > 0f && pillWidth > 0f && pillHeight > 0f && prepared) {
-            Box(
-                Modifier.offset { IntOffset((center.x - pillWidth / 2f).roundToInt(), gapPx.roundToInt()) }
-                    .size(with(density) { pillWidth.toDp() }, with(density) { pillHeight.toDp() })
-                    .graphicsLayer {
-                        scaleX = (1f + NavTravelW * pressSwell) * budScale
-                        scaleY = (1f + NavTravelH * pressSwell) * budScale
-                        alpha = bubbleAlpha
+        Box(Modifier.matchParentSize().liquidGlassSource(barPicture)) {
+            Box(Modifier.matchParentSize().shadow(NavShadow, CircleShape, clip = false).clip(CircleShape).liquidGlass(CircleShape))
+            if (pillWidth > 0f && pillHeight > 0f && prepared) {
+                val pill = with(density) { DpSize(pillWidth.toDp(), pillHeight.toDp()) }
+                if (echoAlpha.value > 0.001f) Box(
+                    Modifier.offset { IntOffset((echoCenter - pillWidth / 2f).roundToInt(), gapPx.roundToInt()) }
+                        .size(pill).clip(CircleShape).background(Color.White.copy(alpha = NavRestAlpha * echoAlpha.value)))
+                Box(
+                    Modifier.offset { IntOffset((center.x - pillWidth / 2f).roundToInt(), gapPx.roundToInt()) }
+                        .size(pill).clip(CircleShape).background(Color.White.copy(alpha = NavRestAlpha * restAlpha * (1f - pressClear))))
+            }
+            Row(Modifier.matchParentSize()) {
+                items.forEachIndexed { i, item ->
+                    val active = i == activeIndex
+                    val iconTint by animateColorAsState(if (active) W.accent else W.text, tween(150), label = "navIcon")
+                    val labelColor by animateColorAsState(if (active) W.accent else W.text, tween(150), label = "navLabel")
+                    val source = remember { MutableInteractionSource() }
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight()
+                            .semantics { this.selected = i == selectedIndex && !settingsSelected }
+                            .clickable(
+                                interactionSource = source,
+                                indication = null,
+                                enabled = !lensDragging,
+                                onClickLabel = item.label,
+                                role = Role.Tab,
+                            ) { latestOnSelect(i) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(item.icon, null, Modifier.size(21.dp), tint = iconTint)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            item.label,
+                            color = labelColor,
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, lineHeight = 13.sp, letterSpacing = 0.sp),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    .clip(CircleShape)
-                    .liquidGlass(
-                        CircleShape, lerp(W.bg, W.glassHigh, pressClear), blurRadius = 5.dp, bevelWidth = 16.dp, glassThickness = 8.dp,
-                        dispersion = 0.9f,
-                        tintAlpha = 0.90f - 0.72f * pressClear,
-                        highlight = 0.35f + 0.80f * pressClear,
-                        press = pressClear,
-                        pressGlow = 0.35f,
-                        chromaticRim = pressClear,
-                    ),
-            )
-        }
-        Row(Modifier.matchParentSize()) {
-            items.forEachIndexed { i, item ->
-                val active = i == activeIndex
-                val iconTint by animateColorAsState(if (active) W.accent else W.muted, tween(150), label = "navIcon")
-                val labelColor by animateColorAsState(if (active) W.text else W.muted, tween(150), label = "navLabel")
-                val source = remember { MutableInteractionSource() }
-                Column(
-                    Modifier.weight(1f).fillMaxHeight()
-                        .semantics { this.selected = i == selectedIndex && !settingsSelected }
-                        .clickable(
-                            interactionSource = source,
-                            indication = null,
-                            enabled = !lensDragging,
-                            onClickLabel = item.label,
-                            role = Role.Tab,
-                        ) { latestOnSelect(i) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(item.icon, null, Modifier.size(21.dp), tint = iconTint)
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        item.label,
-                        color = labelColor,
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, lineHeight = 13.sp, letterSpacing = 0.sp),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
+        }
+        if (pillWidth > 0f && pillHeight > 0f && prepared && pressClear > 0.01f) {
+            // Laid out at its real size: a scaled layer would magnify the rim together with the picture.
+            val lensWidth = pillWidth * (1f + NavTravelW * pressSwell) * budScale
+            val lensHeight = pillHeight * (1f + NavTravelH * pressSwell) * budScale
+            Box(
+                Modifier.offset { IntOffset((center.x - lensWidth / 2f).roundToInt(), ((barHeightPx - lensHeight) / 2f).roundToInt()) }
+                    .requiredSize(with(density) { lensWidth.toDp() }, with(density) { lensHeight.toDp() })
+                    .graphicsLayer { alpha = (pressClear * 3f).coerceAtMost(1f) }
+                    .clip(CircleShape)
+                    // Without glass the lens is a plain light veil: an opaque one would hide the labels.
+                    .then(if (page != null) Modifier.liquidGlass(CircleShape, GlassStyle.Clear, sources = listOf(page, barPicture))
+                        else Modifier.background(Color.White.copy(alpha = NavRestAlpha)).border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)),
+            )
         }
     }
 }

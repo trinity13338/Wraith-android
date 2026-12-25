@@ -21,10 +21,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Wraith's palette: a dark base, translucent "glass" surfaces and one accent colour. */
+/** Wraith's palette: a dark base, opaque raised surfaces and one accent. */
 @Immutable
 data class WraithColors(
-    val bg: Color, val glass: Color, val glassHigh: Color, val stroke: Color,
+    val bg: Color, val surface: Color, val surfaceHigh: Color, val glassTint: Color, val stroke: Color,
     val text: Color, val muted: Color, val faint: Color,
     val accent: Color, val onAccent: Color, val accentSoft: Color,
     val good: Color, val warn: Color, val bad: Color,
@@ -45,8 +45,12 @@ fun palette(accent: Color, amoled: Boolean): WraithColors {
     val on = if (a.luminance() > 0.45f) lerp(a, Color.Black, 0.82f) else Color.White
     return WraithColors(
         bg = if (amoled) Color.Black else Color(0xFF0B0A10),
-        glass = Color(0xA6141219), glassHigh = Color(0xCC1E1B26), stroke = Color(0x1AFFFFFF),
-        text = Color(0xFFF5F2FA), muted = Color(0xFFAAA5B8), faint = Color(0xFF6E6A7A),
+        // Raised surfaces stay lighter than the base even on pure black.
+        surface = if (amoled) Color(0xFF131218) else Color(0xFF191720), surfaceHigh = if (amoled) Color(0xFF211F28) else Color(0xFF282531),
+        // Lighter than the base, so that glass reads as a raised body and not as a hole.
+        glassTint = Color(0xFF353241),
+        stroke = Color(0x1FFFFFFF),
+        text = Color(0xFFF5F2FA), muted = Color(0xFFAAA5B8), faint = Color(0xFF8D889B),
         accent = a, onAccent = on, accentSoft = a.copy(alpha = 0.18f),
         good = Color(0xFF7BE0A6), warn = Color(0xFFFFCF7A), bad = Color(0xFFFF8F8F),
     )

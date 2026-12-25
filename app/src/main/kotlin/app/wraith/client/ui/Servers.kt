@@ -4,7 +4,6 @@ import android.text.format.DateFormat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,8 +98,7 @@ fun ServersScreen(m: AppModel) {
                         Text(serversCount(profiles.size),
                             color = W.muted, style = MaterialTheme.typography.bodyMedium)
                     }
-                    IconBtn(if (m.pingRunning) Ic.Close else Ic.Pulse, if (m.pingRunning) L.t("Остановить проверку", "Stop") else L.t("Пинг всех", "Ping all"),
-                        tint = if (m.pingRunning) W.onAccent else W.text, background = if (m.pingRunning) W.accent else W.glass) { if (m.pingRunning) m.cancelPing() else m.pingAll() }
+                    IconBtn(if (m.pingRunning) Ic.Close else Ic.Pulse, if (m.pingRunning) L.t("Остановить проверку", "Stop") else L.t("Пинг всех", "Ping all"), active = m.pingRunning) { if (m.pingRunning) m.cancelPing() else m.pingAll() }
                     Spacer(Modifier.width(10.dp))
                     IconBtn(Ic.Plus, L.t("Добавить", "Add")) { m.importText = "" }
                 }
@@ -126,7 +125,7 @@ fun ServersScreen(m: AppModel) {
 
 @Composable
 fun SearchField(value: String, hint: String, onChange: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).liquidGlass(CircleShape, W.glass, blurRadius = 4.dp, bevelWidth = 14.dp, glassThickness = 7.dp, tintAlpha = 0.55f).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).solidSurface(W.surface).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Ic.Search, null, Modifier.size(20.dp), tint = W.muted)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)) {
@@ -139,7 +138,7 @@ fun SearchField(value: String, hint: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun EmptyServers(m: AppModel) {
-    Glass(Modifier.fillMaxWidth().padding(16.dp)) {
+    Card(Modifier.fillMaxWidth().padding(16.dp)) {
         Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(W.accentSoft), contentAlignment = Alignment.Center) { Icon(Ic.Globe, null, Modifier.size(30.dp), tint = W.accent) }
             Spacer(Modifier.height(16.dp))
@@ -163,7 +162,7 @@ private fun GroupHeader(m: AppModel, g: ServerGroup, collapsed: Boolean) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // The chevron folds the group; a subscription remembers it.
             Icon(if (collapsed) Ic.Chevron else Ic.ChevronDown, if (collapsed) L.t("Развернуть", "Expand") else L.t("Свернуть", "Collapse"),
-                Modifier.size(34.dp).clip(CircleShape).clickable { toggleCollapsed(m, g, collapsed) }.padding(7.dp), tint = W.muted)
+                Modifier.size(44.dp).clip(CircleShape).clickable { toggleCollapsed(m, g, collapsed) }.padding(12.dp), tint = W.muted)
             Column(Modifier.weight(1f).clickable { toggleCollapsed(m, g, collapsed) }.padding(start = 2.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
                 Text(g.title, color = W.text, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val count = serversCount(g.members.size) + if (collapsed) L.t(" · свёрнуто", " · collapsed") else ""
@@ -176,13 +175,13 @@ private fun GroupHeader(m: AppModel, g: ServerGroup, collapsed: Boolean) {
                 Text(line, color = if (sub?.has("error") == true) W.bad else W.muted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
             }
             if (sub != null) {
-                IconBtn(Ic.Refresh, L.t("Обновить", "Update"), size = 38.dp) {
+                IconBtn(Ic.Refresh, L.t("Обновить", "Update"), solid = true) {
                     m.task(L.t("Обновляем «", "Updating «") + sub.optString("name") + "»…") { Subscriptions.update(m.ctx, sub); L.t("Подписка обновлена", "Subscription updated") }
                 }
                 Spacer(Modifier.width(8.dp))
             }
-            IconBtn(Ic.Pulse, L.t("Пинг группы", "Ping group"), size = 38.dp) { m.pingGroup(g.id) }
-            if (sub != null) { Spacer(Modifier.width(8.dp)); IconBtn(Ic.More, L.t("Действия", "Actions"), size = 38.dp) { subscriptionSheet(m, sub) } }
+            IconBtn(Ic.Pulse, L.t("Пинг группы", "Ping group"), solid = true) { m.pingGroup(g.id) }
+            if (sub != null) { Spacer(Modifier.width(8.dp)); IconBtn(Ic.More, L.t("Действия", "Actions"), solid = true) { subscriptionSheet(m, sub) } }
         }
         if (sub != null) {
             val info = sub.optString("subscription-userinfo")
@@ -203,7 +202,7 @@ private fun Usage(info: String) {
             color = W.muted, style = MaterialTheme.typography.bodySmall)
         if (total > 0) {
             Spacer(Modifier.height(6.dp))
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(W.glassHigh)) {
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(W.surfaceHigh)) {
                 Box(Modifier.fillMaxWidth((used.toFloat() / total).coerceIn(0.02f, 1f)).height(6.dp).clip(CircleShape).background(if (used >= total) W.bad else W.accent))
             }
         }
@@ -227,8 +226,7 @@ private fun Announcement(m: AppModel, sub: JSONObject) {
     if (message.isEmpty() || message == "0") return
     val announcementShape = RoundedCornerShape(18.dp)
     Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(announcementShape)
-        .liquidGlass(announcementShape, color.copy(alpha = 0.20f), blurRadius = 4.dp, bevelWidth = 14.dp, glassThickness = 7.dp, tintAlpha = 0.8f)
-        .border(1.dp, color.copy(alpha = 0.3f), announcementShape).padding(14.dp),
+        .solidSurface(color.copy(alpha = 0.18f).compositeOver(W.surface)).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Ic.Bell, null, Modifier.size(18.dp), tint = color)
         Spacer(Modifier.width(10.dp))
@@ -242,16 +240,12 @@ private fun Announcement(m: AppModel, sub: JSONObject) {
 private fun ServerRow(m: AppModel, p: JSONObject, selected: Boolean) {
     val id = p.optString("id")
     val name = p.optString("name")
-    val bg by animateColorAsState(if (selected) W.accentSoft else W.glass, label = "bg")
-    val edge by animateColorAsState(if (selected) W.accent.copy(alpha = 0.6f) else W.stroke, label = "edge")
+    val bg by animateColorAsState(if (selected) W.accent.copy(alpha = 0.18f).compositeOver(W.surface) else W.surface, label = "bg")
     val shape = RoundedCornerShape(22.dp)
     val source = remember { MutableInteractionSource() }
     val press = rememberGlassPress(source)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).scale(1f + 0.02f * press.amount).clip(shape)
-        .liquidGlass(shape, bg, blurRadius = 4.dp, bevelWidth = 14.dp, glassThickness = 7.dp,
-            tintAlpha = if (selected) 1f else 0.55f, highlight = if (selected) 0f else 1f,
-            press = press.clear, pressTouch = press.touch)
-        .then(if (selected) Modifier.border(1.dp, edge, shape) else Modifier)
+        .solidSurface(bg, press)
         .combinedClickable(interactionSource = source, indication = null, onClick = { m.select(p) }, onLongClick = { serverSheet(m, p) })
         .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -272,7 +266,7 @@ private fun ServerRow(m: AppModel, p: JSONObject, selected: Boolean) {
                     color = c, style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
         }
-        Box(Modifier.size(40.dp).clip(CircleShape).clickable { serverSheet(m, p) }, contentAlignment = Alignment.Center) { Icon(Ic.More, L.t("Действия", "Actions"), Modifier.size(20.dp), tint = W.muted) }
+        Box(Modifier.size(44.dp).clip(CircleShape).clickable { serverSheet(m, p) }, contentAlignment = Alignment.Center) { Icon(Ic.More, L.t("Действия", "Actions"), Modifier.size(20.dp), tint = W.muted) }
     }
 }
 

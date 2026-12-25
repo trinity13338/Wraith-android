@@ -66,7 +66,7 @@ fun StatsScreen(m: AppModel) {
         }
         Spacer(Modifier.height(16.dp))
 
-        Glass(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Column(Modifier.padding(20.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f)) {
@@ -107,7 +107,7 @@ fun StatsScreen(m: AppModel) {
 
         SectionTitle(L.t("Последние 14 дней", "Last 14 days"))
         val days = remember(history) { lastDays(history, 14) }
-        Glass(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Column(Modifier.padding(20.dp)) {
                 val today = days.lastOrNull()?.second ?: 0L
                 val week = days.takeLast(7).sumOf { it.second }
@@ -120,7 +120,7 @@ fun StatsScreen(m: AppModel) {
                 Spacer(Modifier.height(18.dp))
                 DayBars(days, Modifier.fillMaxWidth().height(110.dp))
                 Spacer(Modifier.height(6.dp))
-                Row { days.forEachIndexed { i, d -> Text(if (i % 2 == 1) d.first else "", Modifier.weight(1f), color = W.faint, fontSize = 10.sp, maxLines = 1) } }
+                Row { days.forEachIndexed { i, d -> Text(if (i % 2 == 1) d.first else "", Modifier.weight(1f), color = W.faint, fontSize = 11.sp, maxLines = 1) } }
             }
         }
 
@@ -162,7 +162,7 @@ private fun lastDays(history: JSONObject, n: Int): List<Pair<String, Long>> {
 
 @Composable
 private fun DayBars(days: List<Pair<String, Long>>, modifier: Modifier) {
-    val accent = W.accent; val empty = W.glassHigh
+    val accent = W.accent; val empty = W.surfaceHigh
     Canvas(modifier) {
         val max = days.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
         val slot = size.width / days.size; val bar = slot * 0.56f

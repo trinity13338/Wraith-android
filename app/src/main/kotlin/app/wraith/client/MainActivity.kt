@@ -17,6 +17,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -63,6 +65,8 @@ import app.wraith.client.ui.StatsScreen
 import app.wraith.client.ui.WraithTheme
 import app.wraith.client.ui.liquidGlassSource
 import app.wraith.client.ui.palette
+import app.wraith.client.ui.W
+import app.wraith.client.ui.rememberGlassAllowed
 import app.wraith.client.ui.rememberLiquidGlassBackdrop
 import java.io.File
 
@@ -207,16 +211,18 @@ private fun App(m: AppModel, scanner: @Composable () -> Unit) {
         val backgroundMode = m.backgroundMode(settings)
         val weatherVideo = backgroundMode in setOf("rain", "snow") &&
             settings.optString("weatherWallpaper") == "video"
-        val glassBackdrop = rememberLiquidGlassBackdrop()
-        // Real backdrop capture is available on every screen. A TextureView video is not part of
-        // the Compose graphics layer, so video modes keep the legacy opaque surface.
-        val glassActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        // Controls inside a screen float above the wallpaper. The navigation and messages float
+        // above the whole page, so what scrolls under them is refracted too.
+        val wallpaper = rememberLiquidGlassBackdrop()
+        val page = rememberLiquidGlassBackdrop()
+        // A TextureView video is not part of the Compose graphics layer: no glass over it.
+        val glassActive = rememberGlassAllowed() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             backgroundMode != "video" && !weatherVideo
-        CompositionLocalProvider(LocalLiquidGlassBackdrop provides glassBackdrop.takeIf { glassActive }) {
-            Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().then(if (glassActive) Modifier.liquidGlassSource(page) else Modifier)) {
                 val dim = settings.optDouble("bgDim", 0.35).toFloat()
                 val blur = settings.optDouble("bgBlur", 0.0).toFloat()
-                Box(Modifier.fillMaxSize().then(if (glassActive) Modifier.liquidGlassSource(glassBackdrop) else Modifier)) {
+                Box(Modifier.fillMaxSize().then(if (glassActive) Modifier.liquidGlassSource(wallpaper) else Modifier)) {
                     when (backgroundMode) {
                         "space" -> app.wraith.client.ui.Space(status.state == Tunnel.CONNECTED)
                         "matrix" -> {
@@ -234,22 +240,29 @@ private fun App(m: AppModel, scanner: @Composable () -> Unit) {
                         }
                         else -> Backdrop(m.photo.takeIf { backgroundMode == "photo" }, blur, dim, status.state)
                     }
+                    // Lists and settings put headings straight on the wallpaper: calm it down there.
+                    val veil by animateFloatAsState(if (m.inSettings || m.tab != 0) 0.5f else 0f, tween(260), label = "veil")
+                    Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = veil)) })
                 }
-                val screen = if (m.inSettings) 10 + m.pages.size else m.tab
-                AnimatedContent(screen, transitionSpec = {
-                    val forward = targetState > initialState
-                    (fadeIn(tween(260)) + slideInHorizontally(tween(320)) { w -> if (forward) w / 8 else -w / 8 }) togetherWith
-                        (fadeOut(tween(180)) + slideOutHorizontally(tween(320)) { w -> if (forward) -w / 10 else w / 10 })
-                }, label = "screen") { s ->
-                    when {
-                        s >= 10 -> SettingsScreen(m)
-                        s == 1 -> ServersScreen(m)
-                        s == 2 -> StatsScreen(m)
-                        else -> HomeScreen(m)
+                CompositionLocalProvider(LocalLiquidGlassBackdrop provides wallpaper.takeIf { glassActive }) {
+                    val screen = if (m.inSettings) 10 + m.pages.size else m.tab
+                    AnimatedContent(screen, transitionSpec = {
+                        val forward = targetState > initialState
+                        (fadeIn(tween(260)) + slideInHorizontally(tween(320)) { w -> if (forward) w / 8 else -w / 8 }) togetherWith
+                            (fadeOut(tween(180)) + slideOutHorizontally(tween(320)) { w -> if (forward) -w / 10 else w / 10 })
+                    }, label = "screen") { s ->
+                        when {
+                            s >= 10 -> SettingsScreen(m)
+                            s == 1 -> ServersScreen(m)
+                            s == 2 -> StatsScreen(m)
+                            else -> HomeScreen(m)
+                        }
                     }
                 }
-                // A soft fade under the floating bar keeps scrolled content from colliding with it.
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(150.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))))
+            }
+            CompositionLocalProvider(LocalLiquidGlassBackdrop provides page.takeIf { glassActive }) {
+                // Scroll edge effect: the page dissolves into the background under the floating bar.
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(140.dp).background(Brush.verticalGradient(0f to Color.Transparent, 1f to W.bg.copy(alpha = 0.8f))))
                 Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)) {
                     FloatingNav(
                         listOf(NavItem(Ic.Home, L.t("Главная", "Home")), NavItem(Ic.Globe, L.t("Серверы", "Servers")), NavItem(Ic.Bars, L.t("Статистика", "Stats"))),

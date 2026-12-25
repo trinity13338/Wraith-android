@@ -6,10 +6,19 @@ Android VPN client for VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / WireGu
 
 <p>
 <img src="docs/screens/home-connected.png" width="200">
-<img src="docs/screens/home-photo.png" width="200">
+<img src="docs/screens/settings.png" width="200">
 <img src="docs/screens/servers.png" width="200">
 <img src="docs/screens/stats.png" width="200">
 </p>
+
+## Wraith 0.15.0 — новое стекло / Liquid Glass, redone
+
+- **Glass where it belongs.** The floating navigation, toolbar buttons, the connect control, home chips and messages are Liquid Glass. Cards, server rows, fields, dialogs and sheets are now opaque, so text no longer sits on a moving background.
+- **The navigation refracts the page.** Lists that scroll under the bar show through it and bend at its rim; before, the glass saw only the wallpaper. The moving lens also bends the icons and labels below it.
+- **A new lens shader.** The picture bends along the real outline of the control, with an uneven rim lit from the upper left. Corners with different radii are now handled, and press feedback reaches the shader.
+- **Calmer colour and better contrast.** One accent per bar, lighter secondary text, 44 dp touch targets.
+- **Fallbacks.** With battery saver or high-contrast text on, over a video and before Android 12, the glass becomes an almost opaque surface.
+- **Fix for Android 8–12.** The navigation called a method that is public only since Android 13.
 
 ## Wraith 0.14.1 — исправление навигации / navigation fix
 
@@ -36,7 +45,7 @@ Details: [Liquid Glass](docs/liquid-glass.md).
   - Pick a local video supported by Android (try H.264 in MP4). Wraith keeps a private copy, loops it silently, crops it to fill the screen and stops playback when the app leaves the foreground. Adjust dimming or switch back to your saved photo at any time.
   - Accent colours: presets, the colour of your photo, or Material You.
   - A greeting, live stats in a fixed grid (time, exit IP, delay through the tunnel, speed), a connect button with packets running through it at the speed of the traffic, and a floating tab bar.
-  - **Liquid Glass.** Cards, chips, buttons, the connect control, the floating bar, settings groups and the Servers and Stats screens sample the live backdrop through a Compose graphics layer. Android 13+ bends it with an AGSL lens (Snell squircle, Fresnel rim and light chromatic dispersion); Android 12L falls back to blur only; older versions keep a translucent tint and rim. Pressable controls clear most of their tint and dark glass face while held, add a soft glow at the touch point, brighten the rim and swell with a spring; release springs back. The bottom navigation follows the GlassLens interaction model from bilalgursen/liquid-glass: every tab shows an icon and label, the selected tab rests on a dark pill, and a quick tap or selection change sends a clear glass lens across the bar, swelling by 12% in width and 35% in height while travelling before it frosts into the new pill. Pressing the selected tab opens the lens in place immediately; holding another tab for 100 ms (or dragging more than 4 dp) grows clear glass under the press, which follows a drag and selects the tab under it on release. The lens uses the reference 16/0.6 press, 14/0.75 slide and 40/0.999 drag springs and a 6% travel threshold. Labels, the tab-under-lens highlight, boundary haptics, the separate settings button and press feedback on other glass controls remain. The glass and spring loops run on the display's frame clock, up to the display's maximum refresh rate (see the 120 Hz note above). Dialogs, bottom sheets and text fields get the glass tint and rim without cross-window refraction. Video backgrounds keep the legacy surface because a TextureView is not part of the Compose layer.
+  - **Liquid Glass** on the controls that float above the content: the navigation, toolbar buttons, the connect control, home chips and messages. Android 13+ bends the live picture behind them with an AGSL lens, Android 12 blurs it, older versions get an almost opaque surface. Hold a tab, or drag across the bar, to move a clear lens over the tabs. See [Liquid Glass](docs/liquid-glass.md).
 - **Statistics that stay on the phone.** Live speed chart, this session, and daily totals for the last 14 days in `files/traffic.json`. Nothing is uploaded.
 - **Wraith uses its own tunnel.** With the VPN on, subscription updates, update checks and the exit-IP lookup go through the tunnel. Latency probes deliberately go straight to the server over the real network.
 - **Latency checks.** TCP, ICMP (unprivileged ping socket), or a real HTTP GET/HEAD through each server in a short-lived Xray instance. No VPN needed.
