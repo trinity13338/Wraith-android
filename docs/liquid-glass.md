@@ -35,7 +35,11 @@ A `RenderEffect` copies the shader's uniforms when it is created. Changing them 
 
 ## Navigation
 
-The gestures follow GlassLens from [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass): a tap sends the lens to the new tab; holding a tab for 100 ms or dragging more than 4 dp opens it under the finger; release selects the tab below it. Springs (omega / zeta): press 16/0.6, slide 14/0.75, drag 40/0.999. The lens swells by 12% in width and 35% in height. With system animations off, the highlight jumps.
+The gestures follow GlassLens from [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass): a tap sends the lens to the new tab; holding a tab for 100 ms or dragging more than 4 dp opens it under the finger; release selects the tab below it. Springs (omega / zeta): press 16/0.6, slide 14/0.75, drag 40/0.999. The lens swells by 12% in width and 35% in height.
+
+While it moves, it also stretches with its speed: up to 45% longer and 26% flatter, through a loose 24/0.5 spring. `navStretch` keeps that below its limit at any speed. Pulled past the first or last tab, the lens gives way by at most 12 dp (`navRubber`).
+
+The springs run in one loop that sleeps at rest and is woken through a conflated channel, so a movement that arrives in the frame where the loop settles is not lost. With system animations off, the highlight jumps.
 
 ## Fallbacks
 

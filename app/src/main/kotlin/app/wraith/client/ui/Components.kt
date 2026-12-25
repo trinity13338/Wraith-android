@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -79,6 +78,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -90,6 +90,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
@@ -99,6 +100,7 @@ import androidx.compose.ui.unit.sp
 import app.wraith.client.Flags
 import app.wraith.client.L
 import app.wraith.client.Tunnel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
@@ -109,6 +111,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /** Floating control over the wallpaper. Cards of the content layer are [Card]s. */
 @Composable
@@ -367,6 +370,23 @@ private data class NavSpringSpec(val omega: Float, val zeta: Float)
 private val NavPressSpring = NavSpringSpec(omega = 16f, zeta = 0.6f)
 private val NavSlideSpring = NavSpringSpec(omega = 14f, zeta = 0.75f)
 private val NavDragSpring = NavSpringSpec(omega = 40f, zeta = 0.999f)
+private val NavStretchSpring = NavSpringSpec(omega = 24f, zeta = 0.5f)
+
+// The faster the lens moves, the longer and flatter it gets, up to these limits.
+private const val NavStretchW = 0.45f
+private const val NavStretchH = 0.26f
+private val NavStretchSpeed = 700.dp
+private val NavEdgeGive = 12.dp
+
+/** Stretch of a lens moving at [velocity]: 0 at rest, about 3/4 at the speed [fast], never above 1. */
+internal fun navStretch(velocity: Float, fast: Float): Float = tanh(abs(velocity) / fast)
+
+/** Keeps [x] between [min] and [max], giving way by less than [give] when it is pulled past them. */
+internal fun navRubber(x: Float, min: Float, max: Float, give: Float): Float = when {
+    x < min -> min - give * tanh((min - x) / (give * 8f))
+    x > max -> max + give * tanh((x - max) / (give * 8f))
+    else -> x
+}
 
 /** Damped spring in the reference engine's omega/zeta form. Returns true while it is still moving. */
 private fun stepNavSpring(spring: NavSpring, target: Float, spec: NavSpringSpec, dt: Float): Boolean {
@@ -437,10 +457,13 @@ private fun LiquidNavBar(
     var prepared by remember { mutableStateOf(false) }
     var lensHeld by remember { mutableStateOf(false) }
     var lensDragging by remember { mutableStateOf(false) }
-    var lensLoops by remember { mutableStateOf(false) }
+    // Wakes the spring loop. Conflated, so a wake that arrives while the loop is just settling is
+    // kept for the next round; a Boolean state would lose it and freeze the lens.
+    val wake = remember { Channel<Unit>(Channel.CONFLATED) }
     val center = remember { NavSpring(0f) }
     val press = remember { NavSpring(0f) }
     val bud = remember { NavSpring(1f) }
+    val stretch = remember { NavSpring(0f) }
     var centerGoal by remember { mutableFloatStateOf(0f) }
     var echoCenter by remember { mutableFloatStateOf(0f) }
     var echoToken by remember { mutableStateOf(0) }
@@ -462,7 +485,6 @@ private fun LiquidNavBar(
     } else {
         selectedIndex
     }
-    fun clampLens(x: Float): Float = x.coerceIn(centerOf(0), centerOf(tabCount - 1))
 
     // Glass appearing under a press on another tab leaves the old flat highlight behind,
     // fading out over 140 ms while the clear glass grows from the press.
@@ -499,42 +521,35 @@ private fun LiquidNavBar(
         }
         if (!lensHeld) {
             centerGoal = selectedCenter
-            lensLoops = true
+            wake.trySend(Unit)
         }
     }
 
-    // The reference engine's three springs (press 16/0.6, slide 14/0.75, drag 40/0.999). This
-    // loop runs only while a spring is moving; at rest the nav does no frame work of its own.
-    LaunchedEffect(lensLoops, barSize.width) {
-        if (!lensLoops || barSize.width <= 0f) return@LaunchedEffect
-        var previous = 0L
-        while (true) {
-            val now = withFrameNanos { it }
-            if (previous == 0L) {
+    // The reference engine's springs (press 16/0.6, slide 14/0.75, drag 40/0.999) and the stretch.
+    // Frames run only while something moves; at rest the loop waits for the next wake.
+    LaunchedEffect(barSize.width) {
+        if (barSize.width <= 0) return@LaunchedEffect
+        val fast = with(density) { NavStretchSpeed.toPx() }
+        for (signal in wake) {
+            var previous = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                val dt = ((now - previous) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 previous = now
-                continue
-            }
-            val dt = ((now - previous) / 1_000_000_000f).coerceIn(0f, 0.05f)
-            previous = now
-            if (!ValueAnimator.areAnimatorsEnabled()) {
-                center.x = centerGoal
-                center.velocity = 0f
-                press.x = 0f
-                press.velocity = 0f
-                bud.x = 1f
-                bud.velocity = 0f
-                lensLoops = false
-                break
-            }
-            val dragging = lensDragging
-            val centerMoving = stepNavSpring(center, centerGoal, if (dragging) NavDragSpring else NavSlideSpring, dt)
-            val traveling = !dragging && abs(center.x - centerGoal) > slotWidth * NavTravelThreshold
-            val openTarget = if (lensHeld || traveling) 1f else 0f
-            val pressMoving = stepNavSpring(press, openTarget, NavPressSpring, dt)
-            val budMoving = stepNavSpring(bud, 1f, NavPressSpring, dt)
-            if (!centerMoving && !pressMoving && !budMoving) {
-                lensLoops = false
-                break
+                if (!ValueAnimator.areAnimatorsEnabled()) {
+                    center.x = centerGoal
+                    press.x = 0f
+                    bud.x = 1f
+                    stretch.x = 0f
+                    for (spring in listOf(center, press, bud, stretch)) spring.velocity = 0f
+                    break
+                }
+                val centerMoving = stepNavSpring(center, centerGoal, if (lensDragging) NavDragSpring else NavSlideSpring, dt)
+                val traveling = !lensDragging && abs(center.x - centerGoal) > slotWidth * NavTravelThreshold
+                val pressMoving = stepNavSpring(press, if (lensHeld || traveling) 1f else 0f, NavPressSpring, dt)
+                val budMoving = stepNavSpring(bud, 1f, NavPressSpring, dt)
+                val stretchMoving = stepNavSpring(stretch, navStretch(center.velocity, fast), NavStretchSpring, dt)
+                if (!centerMoving && !pressMoving && !budMoving && !stretchMoving) break
             }
         }
     }
@@ -542,6 +557,7 @@ private fun LiquidNavBar(
     val pressClear = press.x.coerceIn(0f, 1f)
     val pressSwell = press.x.coerceIn(0f, 1.15f)
     val budScale = bud.x.coerceIn(0f, 1.15f)
+    val pull = stretch.x.coerceIn(-0.3f, 1.1f) * pressClear
     val traveling = !lensDragging && slotWidth > 0f && abs(center.x - centerGoal) > slotWidth * NavTravelThreshold
     val lensIndex = indexAt(center.x)
     val lensShown = lensHeld || traveling || press.x > 0.5f
@@ -564,7 +580,8 @@ private fun LiquidNavBar(
                 val dragSlop = 4.dp.toPx()
                 fun localCenter(index: Int) = index * slot + slot / 2f
                 fun localIndex(x: Float) = (x / slot).toInt().coerceIn(0, tabs - 1)
-                fun localClamp(x: Float) = x.coerceIn(localCenter(0), localCenter(tabs - 1))
+                val give = NavEdgeGive.toPx()
+                fun localClamp(x: Float) = navRubber(x, localCenter(0), localCenter(tabs - 1), give)
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -585,7 +602,7 @@ private fun LiquidNavBar(
                             lensHeld = true
                             lensDragging = false
                             centerGoal = localCenter(downIndex)
-                            lensLoops = true
+                            wake.trySend(Unit)
                         }
 
                         while (true) {
@@ -608,7 +625,7 @@ private fun LiquidNavBar(
                                 bud.velocity = 0f
                                 lensHeld = true
                                 lensDragging = false
-                                lensLoops = true
+                                wake.trySend(Unit)
                                 opened = true
                                 lastHover = localIndex(ax)
                                 if (!settingsSelected) {
@@ -640,7 +657,7 @@ private fun LiquidNavBar(
                                     bud.velocity = 0f
                                     lensHeld = true
                                     opened = true
-                                    lensLoops = true
+                                    wake.trySend(Unit)
                                     lastHover = localIndex(ax)
                                     if (!settingsSelected) {
                                         echoCenter = centerOf(selectedIndex)
@@ -653,7 +670,7 @@ private fun LiquidNavBar(
                             if (opened) {
                                 if (moved) {
                                     centerGoal = localClamp(x)
-                                    lensLoops = true
+                                    wake.trySend(Unit)
                                     val hover = localIndex(x)
                                     if (hover != lastHover) {
                                         lastHover = hover
@@ -671,7 +688,7 @@ private fun LiquidNavBar(
                             lensHeld = false
                             lensDragging = false
                             centerGoal = if (completed) localCenter(hover) else localCenter(selectedIndex)
-                            lensLoops = true
+                            wake.trySend(Unit)
                             if (completed && (hover != selectedIndex || settingsSelected)) latestOnSelect(hover)
                         }
                     }
@@ -724,11 +741,14 @@ private fun LiquidNavBar(
         }
         if (pillWidth > 0f && pillHeight > 0f && prepared && pressClear > 0.01f) {
             // Laid out at its real size: a scaled layer would magnify the rim together with the picture.
-            val lensWidth = pillWidth * (1f + NavTravelW * pressSwell) * budScale
-            val lensHeight = pillHeight * (1f + NavTravelH * pressSwell) * budScale
+            val lensWidth = pillWidth * (1f + NavTravelW * pressSwell + NavStretchW * pull) * budScale
+            val lensHeight = pillHeight * (1f + NavTravelH * pressSwell - NavStretchH * pull) * budScale
             Box(
-                Modifier.offset { IntOffset((center.x - lensWidth / 2f).roundToInt(), ((barHeightPx - lensHeight) / 2f).roundToInt()) }
-                    .requiredSize(with(density) { lensWidth.toDp() }, with(density) { lensHeight.toDp() })
+                // The lens is larger than the bar, so it is placed by hand instead of being fitted into it.
+                Modifier.layout { measurable, _ ->
+                    val lens = measurable.measure(Constraints.fixed(lensWidth.roundToInt().coerceAtLeast(1), lensHeight.roundToInt().coerceAtLeast(1)))
+                    layout(0, 0) { lens.place((center.x - lens.width / 2f).roundToInt(), ((barHeightPx - lens.height) / 2f).roundToInt()) }
+                }
                     .graphicsLayer { alpha = (pressClear * 3f).coerceAtMost(1f) }
                     .clip(CircleShape)
                     // Without glass the lens is a plain light veil: an opaque one would hide the labels.

@@ -11,6 +11,12 @@ Android VPN client for VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / WireGu
 <img src="docs/screens/stats.png" width="200">
 </p>
 
+## Wraith 0.15.1 — линза навигации / navigation lens
+
+- **The lens no longer freezes.** Dragging past the end of the bar could stop its animation until the app was restarted.
+- **It stretches with speed.** The faster you drag, the longer and flatter the lens gets, up to a limit. Past the last tab it gives way a little and springs back.
+- The lens is centred on the bar again, and the coloured spot at its top edge is gone.
+
 ## Wraith 0.15.0 — новое стекло / Liquid Glass, redone
 
 - **Glass where it belongs.** The floating navigation, toolbar buttons, the connect control, home chips and messages are Liquid Glass. Cards, server rows, fields, dialogs and sheets are now opaque, so text no longer sits on a moving background.
