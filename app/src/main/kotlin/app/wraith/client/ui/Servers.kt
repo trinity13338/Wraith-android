@@ -125,7 +125,7 @@ fun ServersScreen(m: AppModel) {
 
 @Composable
 fun SearchField(value: String, hint: String, onChange: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).solidSurface(W.surface).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).liquidGlass(CircleShape, GlassStyle.Card).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Ic.Search, null, Modifier.size(20.dp), tint = W.muted)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)) {
@@ -175,13 +175,13 @@ private fun GroupHeader(m: AppModel, g: ServerGroup, collapsed: Boolean) {
                 Text(line, color = if (sub?.has("error") == true) W.bad else W.muted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
             }
             if (sub != null) {
-                IconBtn(Ic.Refresh, L.t("Обновить", "Update"), solid = true) {
+                IconBtn(Ic.Refresh, L.t("Обновить", "Update")) {
                     m.task(L.t("Обновляем «", "Updating «") + sub.optString("name") + "»…") { Subscriptions.update(m.ctx, sub); L.t("Подписка обновлена", "Subscription updated") }
                 }
                 Spacer(Modifier.width(8.dp))
             }
-            IconBtn(Ic.Pulse, L.t("Пинг группы", "Ping group"), solid = true) { m.pingGroup(g.id) }
-            if (sub != null) { Spacer(Modifier.width(8.dp)); IconBtn(Ic.More, L.t("Действия", "Actions"), solid = true) { subscriptionSheet(m, sub) } }
+            IconBtn(Ic.Pulse, L.t("Пинг группы", "Ping group")) { m.pingGroup(g.id) }
+            if (sub != null) { Spacer(Modifier.width(8.dp)); IconBtn(Ic.More, L.t("Действия", "Actions")) { subscriptionSheet(m, sub) } }
         }
         if (sub != null) {
             val info = sub.optString("subscription-userinfo")
@@ -226,7 +226,7 @@ private fun Announcement(m: AppModel, sub: JSONObject) {
     if (message.isEmpty() || message == "0") return
     val announcementShape = RoundedCornerShape(18.dp)
     Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(announcementShape)
-        .solidSurface(color.copy(alpha = 0.18f).compositeOver(W.surface)).padding(14.dp),
+        .liquidGlass(announcementShape, GlassStyle.Card, color.copy(alpha = 0.3f).compositeOver(W.surface), 0.62f).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Ic.Bell, null, Modifier.size(18.dp), tint = color)
         Spacer(Modifier.width(10.dp))
@@ -240,12 +240,12 @@ private fun Announcement(m: AppModel, sub: JSONObject) {
 private fun ServerRow(m: AppModel, p: JSONObject, selected: Boolean) {
     val id = p.optString("id")
     val name = p.optString("name")
-    val bg by animateColorAsState(if (selected) W.accent.copy(alpha = 0.18f).compositeOver(W.surface) else W.surface, label = "bg")
+    val bg by animateColorAsState(if (selected) W.accent.copy(alpha = 0.45f).compositeOver(W.surface) else W.glassTint, label = "bg")
     val shape = RoundedCornerShape(22.dp)
     val source = remember { MutableInteractionSource() }
     val press = rememberGlassPress(source)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).scale(1f + 0.02f * press.amount).clip(shape)
-        .solidSurface(bg, press)
+        .liquidGlass(shape, GlassStyle.Card, bg, press = press)
         .combinedClickable(interactionSource = source, indication = null, onClick = { m.select(p) }, onLongClick = { serverSheet(m, p) })
         .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {

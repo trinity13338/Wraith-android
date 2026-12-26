@@ -11,6 +11,11 @@ Android VPN client for VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / WireGu
 <img src="docs/screens/stats.png" width="200">
 </p>
 
+## Wraith 0.15.2 — стекло везде / glass everywhere
+
+- **Every surface is Liquid Glass again.** Server rows, cards, settings, search, buttons, dialogs and sheets are transparent and refract what is behind them.
+- **Clean refraction at edges and corners.** The picture stretches towards the outline and never folds into mirrored pieces, also in tight corners and in the moving lens.
+
 ## Wraith 0.15.1 — линза навигации / navigation lens
 
 - **The lens no longer freezes.** Dragging past the end of the bar could stop its animation until the app was restarted.
@@ -51,7 +56,7 @@ Details: [Liquid Glass](docs/liquid-glass.md).
   - Pick a local video supported by Android (try H.264 in MP4). Wraith keeps a private copy, loops it silently, crops it to fill the screen and stops playback when the app leaves the foreground. Adjust dimming or switch back to your saved photo at any time.
   - Accent colours: presets, the colour of your photo, or Material You.
   - A greeting, live stats in a fixed grid (time, exit IP, delay through the tunnel, speed), a connect button with packets running through it at the speed of the traffic, and a floating tab bar.
-  - **Liquid Glass** on the controls that float above the content: the navigation, toolbar buttons, the connect control, home chips and messages. Android 13+ bends the live picture behind them with an AGSL lens, Android 12 blurs it, older versions get an almost opaque surface. Hold a tab, or drag across the bar, to move a clear lens over the tabs. See [Liquid Glass](docs/liquid-glass.md).
+  - **Liquid Glass** on every surface: the navigation, server rows, cards, buttons, search, dialogs and sheets. Android 13+ bends the live picture behind them with an AGSL lens, Android 12 blurs it, older versions get an almost opaque surface. Hold a tab, or drag across the bar, to move a clear lens over the tabs. See [Liquid Glass](docs/liquid-glass.md).
 - **Statistics that stay on the phone.** Live speed chart, this session, and daily totals for the last 14 days in `files/traffic.json`. Nothing is uploaded.
 - **Wraith uses its own tunnel.** With the VPN on, subscription updates, update checks and the exit-IP lookup go through the tunnel. Latency probes deliberately go straight to the server over the real network.
 - **Latency checks.** TCP, ICMP (unprivileged ping socket), or a real HTTP GET/HEAD through each server in a short-lived Xray instance. No VPN needed.

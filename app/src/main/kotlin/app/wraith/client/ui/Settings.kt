@@ -174,8 +174,8 @@ private fun RootPage(m: AppModel, s: JSONObject) {
             SettingRow(L.t("Команды wraith://", "wraith:// commands"), null, Ic.Link) { m.pages += "schemes" }
             Divider()
             SettingRow(L.t("О Wraith", "About Wraith"), null, Ic.Info) {
-                m.info = "Wraith ${WraithApp.VERSION}" to L.t("Клиент для VLESS, VMess, Trojan, Shadowsocks, Hysteria2 и WireGuard на ядре Xray.\n\nЧто нового в 0.15.0: стекло переделано. Панель навигации преломляет всё, что под ней прокручивается, линза изгибает иконки и подписи, а карточки и диалоги стали непрозрачными, чтобы текст легче читался.\n\nНикакой статистики об использовании не собирается. Обновления проверяются через GitHub, в запросе только версия приложения.\n\nЛицензия GPL-3.0-or-later. Xray-core — MPL-2.0, libXray — MIT, флаги — flag-icons (MIT), GlassLens — bilalgursen/liquid-glass (MIT).",
-                    "A client for VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and WireGuard on the Xray core.\n\nWhat's new in 0.15.0: the glass is redone. The navigation refracts everything that scrolls under it, its lens bends the icons and labels, and cards and dialogs are now opaque, so text is easier to read.\n\nNo usage statistics are collected. Updates are checked on GitHub; the request carries only the app version.\n\nLicence GPL-3.0-or-later. Xray-core — MPL-2.0, libXray — MIT, flags — flag-icons (MIT), GlassLens — bilalgursen/liquid-glass (MIT).")
+                m.info = "Wraith ${WraithApp.VERSION}" to L.t("Клиент для VLESS, VMess, Trojan, Shadowsocks, Hysteria2 и WireGuard на ядре Xray.\n\nЧто нового в 0.15: Liquid Glass по всему интерфейсу с новым преломлением на краях и углах. Панель навигации преломляет всё, что под ней прокручивается, а линза растягивается от скорости.\n\nНикакой статистики об использовании не собирается. Обновления проверяются через GitHub, в запросе только версия приложения.\n\nЛицензия GPL-3.0-or-later. Xray-core — MPL-2.0, libXray — MIT, флаги — flag-icons (MIT), GlassLens — bilalgursen/liquid-glass (MIT).",
+                    "A client for VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and WireGuard on the Xray core.\n\nWhat's new in 0.15: Liquid Glass across the whole interface, with new refraction at edges and corners. The navigation refracts everything that scrolls under it, and its lens stretches with speed.\n\nNo usage statistics are collected. Updates are checked on GitHub; the request carries only the app version.\n\nLicence GPL-3.0-or-later. Xray-core — MPL-2.0, libXray — MIT, flags — flag-icons (MIT), GlassLens — bilalgursen/liquid-glass (MIT).")
             }
         }
     }
@@ -193,7 +193,7 @@ private fun Segmented(values: List<String>, labels: List<String>, current: Strin
     val source = remember { MutableInteractionSource() }
     val press = rememberGlassPress(source)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).scale(1f + 0.02f * press.amount).clip(CircleShape)
-        .solidSurface(W.surface, press).padding(4.dp)) {
+        .liquidGlass(CircleShape, GlassStyle.Card, press = press).padding(4.dp)) {
         values.forEachIndexed { i, v ->
             val on = v == current
             Box(Modifier.weight(1f).height(44.dp).clip(CircleShape).background(if (on) W.accent else Color.Transparent)
@@ -540,7 +540,7 @@ private fun AppearancePage(m: AppModel, s: JSONObject) {
                     val source = remember { MutableInteractionSource() }
                     val press = rememberGlassPress(source)
                     Column(Modifier.scale(1f + 0.035f * press.amount).clip(shape)
-                        .solidSurface(if (on) W.surfaceHigh else W.surface, press)
+                        .liquidGlass(shape, GlassStyle.Card, press = press)
                         .then(if (on) Modifier.border(2.dp, color, shape) else Modifier)
                         .clickable(source, null) { m.setting("accent", key) }.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(34.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) { if (on) Icon(Ic.Check, null, Modifier.size(18.dp), tint = Color.Black.copy(alpha = 0.7f)) }

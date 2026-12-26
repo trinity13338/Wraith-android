@@ -241,7 +241,7 @@ private fun App(m: AppModel, scanner: @Composable () -> Unit) {
                         else -> Backdrop(m.photo.takeIf { backgroundMode == "photo" }, blur, dim, status.state)
                     }
                     // Lists and settings put headings straight on the wallpaper: calm it down there.
-                    val veil by animateFloatAsState(if (m.inSettings || m.tab != 0) 0.5f else 0f, tween(260), label = "veil")
+                    val veil by animateFloatAsState(if (m.inSettings || m.tab != 0) 0.35f else 0f, tween(260), label = "veil")
                     Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = veil)) })
                 }
                 CompositionLocalProvider(LocalLiquidGlassBackdrop provides wallpaper.takeIf { glassActive }) {

@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawOutline
@@ -45,7 +46,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -59,14 +60,13 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /*
- * Wraith draws two layers. The content layer (cards, rows, fields, dialogs) is opaque: see
- * [solidSurface]. The functional layer that floats above it (navigation, toolbar buttons, the
- * connect control, home chips, messages) is Liquid Glass: see [liquidGlass].
+ * Every surface of Wraith is Liquid Glass. Surfaces inside a screen sample the wallpaper, the
+ * navigation and messages sample the whole page, and dialogs sample a still picture of it.
  */
 
 /** A recorded picture that glass can sample. Fill it with [liquidGlassSource]. */
 @Stable
-class LiquidGlassBackdrop internal constructor(internal val layer: GraphicsLayer) {
+class LiquidGlassBackdrop internal constructor(internal val layer: GraphicsLayer?, internal val image: ImageBitmap? = null) {
     internal var position by mutableStateOf(Offset.Zero)
 }
 
@@ -79,7 +79,22 @@ fun rememberLiquidGlassBackdrop(): LiquidGlassBackdrop {
 /** What glass at this point of the tree floats above; null where nothing can be sampled. */
 val LocalLiquidGlassBackdrop = staticCompositionLocalOf<LiquidGlassBackdrop?> { null }
 
-/** Use inside a dialog/sheet window, which cannot sample the main window. */
+/**
+ * A still picture of the current backdrop for a dialog or sheet: those are separate windows and
+ * cannot sample the live page. Null until the picture is ready, or where there is no glass.
+ */
+@Composable
+fun rememberFrozenBackdrop(): LiquidGlassBackdrop? {
+    val source = LocalLiquidGlassBackdrop.current ?: return null
+    var frozen by remember(source) { mutableStateOf<LiquidGlassBackdrop?>(null) }
+    LaunchedEffect(source) {
+        val picture = runCatching { source.layer?.toImageBitmap() }.getOrNull() ?: return@LaunchedEffect
+        frozen = LiquidGlassBackdrop(null, picture).also { it.position = source.position }
+    }
+    return frozen
+}
+
+/** Use inside a dialog/sheet window that draws no glass. */
 @Composable
 fun WithoutLiquidGlassBackdrop(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalLiquidGlassBackdrop provides null, content = content)
@@ -87,15 +102,16 @@ fun WithoutLiquidGlassBackdrop(content: @Composable () -> Unit) {
 
 /** Records this content into [backdrop] and draws it. Glass that samples it must be outside. */
 fun Modifier.liquidGlassSource(backdrop: LiquidGlassBackdrop): Modifier = this
-    .onGloballyPositioned { if (it.isAttached) backdrop.position = it.positionInWindow() }
+    .onGloballyPositioned { if (it.isAttached) backdrop.position = it.positionOnScreen() }
     .drawWithContent {
-        if (size.minDimension < 1f) {
+        val layer = backdrop.layer
+        if (layer == null || size.minDimension < 1f) {
             drawContent()
             return@drawWithContent
         }
         val content = this
-        backdrop.layer.record(size = size.toIntSize()) { content.drawContent() }
-        drawLayer(backdrop.layer)
+        layer.record(size = size.toIntSize()) { content.drawContent() }
+        drawLayer(layer)
     }
 
 /**
@@ -163,7 +179,9 @@ fun rememberGlassPress(source: InteractionSource): GlassPress {
  * Optics of one kind of glass. Apple publishes no numbers; these are tuned by eye.
  *
  * @param bezel width of the curved rim band. Only this band bends the picture.
- * @param shift how far inward the picture is taken from at the very edge.
+ * @param shift how far inward the picture is taken from at the very edge. Above half of the bezel the
+ * picture would fold back on itself and show mirrored pieces, so it is capped there. Sharp glass
+ * needs less, or letters at the rim smear.
  * @param maxLuma how bright a white backdrop may stay, so that light labels keep their contrast.
  * @param zoom magnification of the flat middle.
  */
@@ -181,13 +199,19 @@ data class GlassStyle(
 ) {
     companion object {
         /** Bars and large controls. */
-        val Regular = GlassStyle(blur = 5.dp, bezel = 18.dp, shift = 24.dp, dispersion = 0.06f, saturation = 1.4f, maxLuma = 0.50f, tintAlpha = 0.46f)
+        val Regular = GlassStyle(blur = 5.dp, bezel = 26.dp, shift = 13.dp, dispersion = 0.04f, saturation = 1.4f, maxLuma = 0.50f, tintAlpha = 0.46f)
+
+        /** Cards, rows and fields: a little more tint, because they carry the text. */
+        val Card = GlassStyle(blur = 6.dp, bezel = 22.dp, shift = 11.dp, dispersion = 0.04f, saturation = 1.4f, maxLuma = 0.46f, tintAlpha = 0.50f, rim = 0.8f)
+
+        /** Dialogs and sheets above a dimmed page. */
+        val Sheet = GlassStyle(blur = 16.dp, bezel = 26.dp, shift = 13.dp, dispersion = 0.04f, saturation = 1.4f, maxLuma = 0.42f, tintAlpha = 0.66f, rim = 0.9f)
 
         /** Round buttons and chips: the same material with a rim that fits the smaller shape. */
-        val Control = GlassStyle(blur = 4.dp, bezel = 12.dp, shift = 15.dp, dispersion = 0.06f, saturation = 1.4f, maxLuma = 0.50f, tintAlpha = 0.42f)
+        val Control = GlassStyle(blur = 4.dp, bezel = 16.dp, shift = 8.dp, dispersion = 0.04f, saturation = 1.4f, maxLuma = 0.50f, tintAlpha = 0.42f)
 
         /** The moving navigation lens: almost no blur, so what is under it visibly bends. */
-        val Clear = GlassStyle(blur = 0.dp, bezel = 18.dp, shift = 11.dp, dispersion = 0.035f, saturation = 1.1f, maxLuma = 0.92f, tintAlpha = 0.04f, rim = 1.15f, zoom = 1.04f)
+        val Clear = GlassStyle(blur = 0.dp, bezel = 24.dp, shift = 7.dp, dispersion = 0.03f, saturation = 1.1f, maxLuma = 0.92f, tintAlpha = 0.04f, rim = 1.15f, zoom = 1.04f)
     }
 }
 
@@ -215,11 +239,12 @@ fun Modifier.liquidGlass(
     val effects = remember { GlassEffects() }
     var position by remember { mutableStateOf<Offset?>(null) }
     return this
-        .onGloballyPositioned { position = if (it.isAttached) it.positionInWindow() else null }
+        .onGloballyPositioned { position = if (it.isAttached) it.positionOnScreen() else null }
         .drawWithContent {
             val origin = position
-            if (origin == null || size.minDimension < 1f) {
-                drawRect(tint)
+            // A surface longer than a texture (the log) cannot be an effect layer.
+            if (origin == null || size.minDimension < 1f || size.maxDimension > MAX_LAYER) {
+                drawRect(tint.copy(alpha = 0.92f))
                 drawContent()
                 return@drawWithContent
             }
@@ -228,21 +253,25 @@ fun Modifier.liquidGlass(
             layer.record(size = IntSize(size.width.roundToInt() + pad * 2, size.height.roundToInt() + pad * 2)) {
                 for (backdrop in backdrops) {
                     val from = backdrop.position - origin
-                    translate(pad + from.x, pad + from.y) { drawLayer(backdrop.layer) }
+                    translate(pad + from.x, pad + from.y) {
+                        backdrop.layer?.let { drawLayer(it) }
+                        backdrop.image?.let { drawImage(it) }
+                    }
                 }
             }
             layer.topLeft = IntOffset(-pad, -pad)
             val touch = press.touch ?: Offset(size.width / 2f, size.height / 2f)
             val alpha = (tintAlpha * (1f - 0.35f * press.clear)).coerceIn(0f, 1f)
+            // The two rims must never meet, or the middle would have no calm area.
+            val bezel = style.bezel.toPx().coerceAtMost(size.minDimension * 0.42f)
             val lens = effects.update(
                 GlassUniforms(
                     size = size,
                     pad = pad.toFloat(),
                     blur = blur,
                     radii = cornerRadii(shape, size, layoutDirection, this),
-                    // The two rims must never meet, or the middle would have no calm area.
-                    bezel = style.bezel.toPx().coerceAtMost(size.minDimension * 0.42f),
-                    shift = style.shift.toPx().coerceAtMost(size.minDimension * 0.5f),
+                    bezel = bezel,
+                    shift = style.shift.toPx().coerceAtMost(bezel * 0.5f),
                     style = style,
                     tint = tint.copy(alpha = alpha),
                     press = press.clear,
@@ -272,12 +301,7 @@ fun Modifier.glassOverlay(shape: Shape, color: Color = W.surface, press: GlassPr
         drawRim(shape, 0.7f)
     }
 
-/** An opaque surface of the content layer. A press lightens it. The caller clips it. */
-fun Modifier.solidSurface(color: Color, press: GlassPress = GlassPress.None): Modifier = drawWithContent {
-    drawRect(color)
-    if (press.clear > 0f) drawRect(Color.White.copy(alpha = 0.09f * press.clear))
-    drawContent()
-}
+private const val MAX_LAYER = 4096f
 
 /** Brightest at the upper left, faint along the sides, brighter again at the lower right. */
 private fun ContentDrawScope.drawRim(shape: Shape, strength: Float) {
@@ -374,8 +398,12 @@ private class GlassEffects {
 
 /*
  * Inside the bezel the picture is taken from further inward, along the normal of the real outline.
- * The offset follows a quarter circle: nothing at the inner edge of the band, steep at the outline,
- * where the picture folds back on itself as in the rim of a thick lens.
+ * The offset grows with the square of the depth into the band. With the shift capped at half of the
+ * bezel the picture is stretched towards the outline but never runs backwards.
+ *
+ * In a corner all normals point at one centre. The normal therefore uses a radius of at least the
+ * bezel, which keeps it continuous in tight or square corners, and the shift stays below half of
+ * that radius, so that the picture never collapses into the centre.
  */
 private const val LENS_AGSL = """
 uniform shader content;
@@ -409,7 +437,9 @@ half4 main(float2 coord) {
     float cover = clamp(0.5 - sd, 0.0, 1.0);
     if (cover <= 0.0) return half4(0.0);
 
-    // Outward normal of the outline.
+    // Outward normal, continuous over the whole bezel.
+    float soft = min(max(r, bezel), min(halfSize.x, halfSize.y));
+    q = abs(p) - (halfSize - float2(soft));
     float2 side = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
     float2 corner = max(q, float2(0.0));
     float cornerLength = length(corner);
@@ -418,7 +448,7 @@ half4 main(float2 coord) {
 
     float inside = max(-sd, 0.0);
     float t = clamp(1.0 - inside / max(bezel, 1.0), 0.0, 1.0);
-    float bend = shift * (1.0 - sqrt(max(1.0 - t * t, 0.0)));
+    float bend = min(shift, soft * 0.5) * t * t;
     float2 base = float2(pad) + halfSize + p / zoom;
 
     float3 c;

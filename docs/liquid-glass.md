@@ -2,34 +2,34 @@
 
 Reworked in Wraith 0.15.0. The code is in `ui/LiquidGlass.kt`; the navigation is in `ui/Components.kt`.
 
-## Two layers
-
-| Layer | What | Surface |
-| --- | --- | --- |
-| Content | cards, setting groups, server rows, search, pills, dialogs, sheets | `solidSurface`, opaque |
-| Functional | navigation, toolbar buttons, connect control, home chips and server control, messages | `liquidGlass` |
-
-Dialogs and bottom sheets are separate windows and cannot sample the app, so they are opaque too.
-
 ## What the glass sees
 
-Three pictures are recorded with `liquidGlassSource`:
+Every surface uses `liquidGlass`. Three pictures are recorded with `liquidGlassSource`:
 
-- `wallpaper`: the background only. Controls inside a screen sample it.
+- `wallpaper`: the background only. Everything inside a screen samples it: cards, server rows, buttons, search.
 - `page`: the background and the current screen. The navigation and messages sample it, so scrolled content is refracted.
 - `barPicture`: the navigation bar with its icons and labels. The moving lens samples `page` and then this one.
+
+Dialogs and bottom sheets are separate windows and cannot sample the live page. They get a still picture of it, taken when they open (`rememberFrozenBackdrop`).
 
 A surface must never be inside the picture it samples.
 
 ## The lens
 
-Inside a rim band (the bezel) the shader takes the picture from further inward, along the normal of the outline. The offset follows a quarter circle: nothing at the inner edge of the band, steep at the outline. The middle stays undistorted. Then it:
+Inside a rim band (the bezel) the shader takes the picture from further inward, along the normal of the outline. The offset grows with the square of the depth into the band, and the middle stays undistorted.
+
+Two limits keep it clean:
+
+- The shift is at most half of the bezel. The picture is then stretched towards the outline but never runs backwards, so there are no mirrored pieces.
+- In corners all normals point at one centre. The normal uses a radius of at least the bezel, and the shift stays below half of that radius, so the picture never collapses there.
+
+Then the shader:
 
 1. raises saturation and holds bright backdrops down, so that light labels stay readable;
 2. mixes in the tint;
 3. adds a thin rim, brightest at the upper left with a fainter answer at the lower right, and a glow under the finger.
 
-`GlassStyle` holds the numbers: `Regular` for bars, `Control` for small shapes, `Clear` for the moving lens. They are tuned by eye.
+`GlassStyle` holds the numbers: `Regular` for bars, `Card` for cards and rows, `Sheet` for dialogs, `Control` for small shapes, `Clear` for the moving lens. They are tuned by eye.
 
 A `RenderEffect` copies the shader's uniforms when it is created. Changing them afterwards has no effect, so `GlassEffects` creates a new effect for each change and reuses the compiled shader.
 

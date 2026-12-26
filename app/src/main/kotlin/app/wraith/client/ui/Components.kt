@@ -73,7 +73,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -113,7 +112,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
-/** Floating control over the wallpaper. Cards of the content layer are [Card]s. */
+/** A pressable glass surface. Plain cards are [Card]s. */
 @Composable
 fun Glass(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(28.dp), press: GlassPress = GlassPress.None, content: @Composable BoxScope.() -> Unit) {
     Box(modifier.clip(shape).liquidGlass(shape, press = press), content = content)
@@ -121,7 +120,7 @@ fun Glass(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(28.dp
 
 @Composable
 fun Card(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(26.dp), content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.clip(shape).solidSurface(W.surface), content = content)
+    Column(modifier.clip(shape).liquidGlass(shape, GlassStyle.Card), content = content)
 }
 
 /** Status chip of the home screen: optional icon or live dot, then one line of text that never wraps. */
@@ -180,7 +179,7 @@ fun SwitchRow(title: String, subtitle: String? = null, icon: ImageVector? = null
     }) { onChange(!checked) }
 }
 
-/** A group of rows on one opaque card with hairline separators. */
+/** A group of rows on one glass card with hairline separators. */
 @Composable
 fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(modifier.fillMaxWidth().padding(horizontal = 16.dp), content = content)
@@ -189,27 +188,26 @@ fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
 @Composable
 fun Divider() { Box(Modifier.fillMaxWidth().padding(start = 68.dp).height(0.5.dp).background(W.stroke)) }
 
-/** Round button: glass in a toolbar, [solid] inside the content or a dialog. [active] fills it with the accent. */
+/** Round glass button. [active] fills it with the accent. */
 @Composable
-fun IconBtn(icon: ImageVector, description: String, active: Boolean = false, solid: Boolean = false, size: Dp = 44.dp, onClick: () -> Unit) {
+fun IconBtn(icon: ImageVector, description: String, active: Boolean = false, size: Dp = 44.dp, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val press = rememberGlassPress(src)
     Box(Modifier.size(size).scale(1f + 0.045f * press.amount).clip(CircleShape)
-        .then(if (solid) Modifier.solidSurface(if (active) W.accent else W.surfaceHigh, press)
-            else Modifier.liquidGlass(CircleShape, GlassStyle.Control, if (active) W.accent else W.glassTint, if (active) 0.86f else GlassStyle.Control.tintAlpha, press))
+        .liquidGlass(CircleShape, GlassStyle.Control, if (active) W.accent else W.glassTint, if (active) 0.86f else GlassStyle.Control.tintAlpha, press)
         .clickable(src, null, onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, description, Modifier.size(size * 0.48f), tint = if (active) W.onAccent else W.text)
     }
 }
 
-/** Pill button of the content layer: filled with the accent, or a quiet raised fill. */
+/** Glass pill button, plain or filled with the accent. */
 @Composable
 fun Pill(text: String, icon: ImageVector? = null, filled: Boolean = false, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val press = rememberGlassPress(src)
     androidx.compose.foundation.layout.Row(
         modifier.scale(1f + 0.035f * press.amount).heightIn(min = 52.dp).clip(CircleShape)
-            .solidSurface(if (filled) W.accent.copy(alpha = if (enabled) 1f else 0.4f).compositeOver(W.surface) else W.surfaceHigh, press)
+            .liquidGlass(CircleShape, GlassStyle.Control, if (filled) W.accent else W.glassTint, if (!filled) 0.5f else if (enabled) 0.9f else 0.4f, press)
             .clickable(src, null, enabled = enabled, onClick = onClick).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {

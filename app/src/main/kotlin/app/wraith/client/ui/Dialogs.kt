@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -208,11 +209,12 @@ private fun WraithDialog(
     dismissButton: @Composable (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(30.dp)
-    WithoutLiquidGlassBackdrop {
+    val backdrop = rememberFrozenBackdrop()
+    CompositionLocalProvider(LocalLiquidGlassBackdrop provides backdrop) {
         AlertDialog(
             onDismissRequest = onDismissRequest,
             confirmButton = confirmButton,
-            modifier = Modifier.clip(shape).solidSurface(W.surface),
+            modifier = Modifier.clip(shape).liquidGlass(shape, GlassStyle.Sheet, sources = listOfNotNull(backdrop)),
             dismissButton = dismissButton,
             title = title,
             text = text,
@@ -229,7 +231,7 @@ private fun WraithSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
-    WithoutLiquidGlassBackdrop {
+    CompositionLocalProvider(LocalLiquidGlassBackdrop provides rememberFrozenBackdrop()) {
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
             sheetState = rememberModalBottomSheetState(true),
@@ -238,7 +240,7 @@ private fun WraithSheet(
             scrimColor = Color.Black.copy(alpha = 0.42f),
             dragHandle = null,
         ) {
-            Column(Modifier.fillMaxWidth().clip(shape).solidSurface(W.surface)) {
+            Column(Modifier.fillMaxWidth().clip(shape).liquidGlass(shape, GlassStyle.Sheet)) {
                 Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.35f)))
                 }
@@ -304,7 +306,7 @@ private fun EditorDialog(m: AppModel, e: Editor) {
         WithoutLiquidGlassBackdrop {
             Column(Modifier.fillMaxSize().background(W.bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBtn(Ic.Back, L.t("Назад", "Back"), solid = true) { m.editor = null }
+                    IconBtn(Ic.Back, L.t("Назад", "Back")) { m.editor = null }
                     Spacer(Modifier.width(12.dp))
                     Text(e.title, Modifier.weight(1f), color = W.text, style = MaterialTheme.typography.titleLarge, maxLines = 2)
                 }
@@ -364,7 +366,7 @@ private fun Tag(text: String, on: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val press = rememberGlassPress(source)
     Text(text, Modifier.scale(1f + 0.04f * press.amount).clip(CircleShape)
-        .solidSurface(if (on) W.accent else W.surfaceHigh, press)
+        .liquidGlass(CircleShape, GlassStyle.Control, if (on) W.accent else W.glassTint, if (on) 0.9f else 0.5f, press)
         .clickable(source, null, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
         color = if (on) W.onAccent else W.text, style = MaterialTheme.typography.labelMedium)
 }
