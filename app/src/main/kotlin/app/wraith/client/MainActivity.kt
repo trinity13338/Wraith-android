@@ -54,6 +54,7 @@ import app.wraith.client.ui.FloatingNav
 import app.wraith.client.ui.HomeScreen
 import app.wraith.client.ui.Host
 import app.wraith.client.ui.Ic
+import app.wraith.client.ui.LocalGlassPrism
 import app.wraith.client.ui.LocalLiquidGlassBackdrop
 import app.wraith.client.ui.NavItem
 import app.wraith.client.ui.Overlays
@@ -123,6 +124,13 @@ class MainActivity : ComponentActivity(), Host {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); model.handleIntent(intent) }
+    private var warmed = false
+    override fun onStart() { super.onStart(); warmed = XrayWarmService.Link.open(applicationContext) }
+    override fun onStop() {
+        if (warmed) try { applicationContext.unbindService(XrayWarmService.Link) } catch (_: IllegalArgumentException) {}
+        warmed = false
+        super.onStop()
+    }
     override fun onResume() {
         super.onResume()
         preferDisplayRefreshRate()
@@ -218,7 +226,8 @@ private fun App(m: AppModel, scanner: @Composable () -> Unit) {
         // A TextureView video is not part of the Compose graphics layer: no glass over it.
         val glassActive = rememberGlassAllowed() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             backgroundMode != "video" && !weatherVideo
-        Box(Modifier.fillMaxSize()) {
+        val moving = backgroundMode in setOf("matrix", "space", "rain", "snow") && (backgroundMode == "space" || status.state == Tunnel.CONNECTED)
+        CompositionLocalProvider(LocalGlassPrism provides moving) { Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().then(if (glassActive) Modifier.liquidGlassSource(page) else Modifier)) {
                 val dim = settings.optDouble("bgDim", 0.35).toFloat()
                 val blur = settings.optDouble("bgBlur", 0.0).toFloat()
@@ -241,7 +250,7 @@ private fun App(m: AppModel, scanner: @Composable () -> Unit) {
                         else -> Backdrop(m.photo.takeIf { backgroundMode == "photo" }, blur, dim, status.state)
                     }
                     // Lists and settings put headings straight on the wallpaper: calm it down there.
-                    val veil by animateFloatAsState(if (m.inSettings || m.tab != 0) 0.35f else 0f, tween(260), label = "veil")
+                    val veil by animateFloatAsState(if (m.inSettings || m.tab != 0) 0.25f else 0f, tween(260), label = "veil")
                     Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = veil)) })
                 }
                 CompositionLocalProvider(LocalLiquidGlassBackdrop provides wallpaper.takeIf { glassActive }) {
@@ -271,6 +280,6 @@ private fun App(m: AppModel, scanner: @Composable () -> Unit) {
                 Overlays(m)
                 scanner()
             }
-        }
+        } }
     }
 }

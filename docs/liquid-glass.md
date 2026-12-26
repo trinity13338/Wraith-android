@@ -16,20 +16,17 @@ A surface must never be inside the picture it samples.
 
 ## The lens
 
-Inside a rim band (the bezel) the shader takes the picture from further inward, along the normal of the outline. The offset grows with the square of the depth into the band, and the middle stays undistorted.
+The glass is a clear slab with a convex squircle rim (the bezel). A ray that comes straight down is bent by the rim according to Snell's law (n = 1.5168) and meets the picture further inward. Fresnel's equations take light away where the surface turns steep, so the shift fades out at the very outline and there is no seam. The derivation is [PHYSICS.md](https://github.com/sohumsuthar/liquid-glass/blob/main/PHYSICS.md) of sohumsuthar/liquid-glass. `GlassStyle.bend` sets the largest shift as a share of the bezel.
 
-Two limits keep it clean:
+In corners all normals point at one centre. The normal uses a radius of at least the bezel, and the shift stays below half of that radius, so the picture never collapses there.
 
-- The shift is at most half of the bezel. The picture is then stretched towards the outline but never runs backwards, so there are no mirrored pieces.
-- In corners all normals point at one centre. The normal uses a radius of at least the bezel, and the shift stays below half of that radius, so the picture never collapses there.
+### Prism
 
-Then the shader:
+Each colour has its own refractive index. Over a moving background (`LocalGlassPrism`: Matrix, rain, snow, stars) the picture is read for seven colours of the spectrum, with the weights of Kyant0/AndroidLiquidGlass, and the spread is exaggerated so that it can be seen. A gradient or a photo is bent without colours. The effect applies to the whole picture: with rain over a photo, the photo is split as well. The navigation lens always has a prism, because it passes over icons and labels.
 
-1. raises saturation and holds bright backdrops down, so that light labels stay readable;
-2. mixes in the tint;
-3. adds a thin rim, brightest at the upper left with a fainter answer at the lower right, and a glow under the finger.
+After that the shader lets a share of the light through (`GlassStyle.light`), mixes in a faint tint, and adds a thin rim, brightest at the upper left with a fainter answer at the lower right, and a glow under the finger.
 
-`GlassStyle` holds the numbers: `Regular` for bars, `Card` for cards and rows, `Sheet` for dialogs, `Control` for small shapes, `Clear` for the moving lens. They are tuned by eye.
+`Regular`, `Bar`, `Card` and `Control` are clear. `Sheet` (dialogs, sheets, messages) has a light frost, because it lies on top of other text. `Clear` is the moving lens.
 
 A `RenderEffect` copies the shader's uniforms when it is created. Changing them afterwards has no effect, so `GlassEffects` creates a new effect for each change and reuses the compiled shader.
 
@@ -45,7 +42,7 @@ The springs run in one loop that sleeps at rest and is woken through a conflated
 
 | Condition | Rendering |
 | --- | --- |
-| Android 13+ | bend, blur, tint, rim |
+| Android 13+ | bend, prism, tint, rim |
 | Android 12 | blur, tint, rim |
 | Android 8–11, video background, battery saver, high-contrast text | almost opaque surface with the same rim |
 

@@ -29,6 +29,7 @@
             <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
             <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="true"/>
         </service>
+        <service android:name=".XrayWarmService" android:process=":xray" android:exported="false"/>
         <service android:name=".XrayProbeService" android:process=":xray_probe" android:permission="android.permission.BIND_VPN_SERVICE" android:exported="false"/>
         <service android:name=".QuickTile" android:label="Wraith" android:icon="@drawable/ic_tile" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>

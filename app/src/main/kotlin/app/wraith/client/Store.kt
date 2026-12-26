@@ -78,6 +78,9 @@ class Store private constructor(private val context: Context, initial: JSONObjec
         /** Unsaved changes of the open store reach the disk (before the tunnel process reads the file). */
         fun flush() { instance?.flushPending() }
 
+        /** Opens the Keystore ahead of the first read. */
+        fun warm() { key() }
+
         private fun loadKey(): SecretKey {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             if (!ks.containsAlias(KEY_ALIAS)) {

@@ -14,7 +14,10 @@ Server flags come from flag-icons v7.6.0 by Panayiotis Lipiridis, MIT License (`
 
 ## Liquid Glass
 
-The Liquid Glass surface in `ui/LiquidGlass.kt` adapts the backdrop-capture plumbing and rounded-rectangle SDF shader structure from [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) (Apache License 2.0, Copyright 2025 Kyant).
+The shader in `ui/LiquidGlass.kt` uses:
+
+- the backdrop-capture plumbing, the rounded-rectangle SDF structure and the seven-colour dispersion weights of [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), Apache License 2.0, Copyright 2025 Kyant (`app/src/main/assets/licenses/android-liquid-glass.txt`). The code was changed;
+- the squircle, Snell and Fresnel lens equations of [sohumsuthar/liquid-glass](https://github.com/sohumsuthar/liquid-glass), MIT License (`app/src/main/assets/licenses/sohumsuthar-liquid-glass.txt`).
 
 ## bilalgursen/liquid-glass
 

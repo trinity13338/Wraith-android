@@ -96,7 +96,7 @@ fun Overlays(m: AppModel) {
             val source = remember { MutableInteractionSource() }
             val press = rememberGlassPress(source)
             Row(Modifier.scale(1f + 0.02f * press.amount).clip(shape)
-                .liquidGlass(shape, tintAlpha = 0.66f, press = press)
+                .liquidGlass(shape, GlassStyle.Sheet, press = press)
                 .clickable(source, null) { m.message = null }.padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (m.busy != null) { CircularProgressIndicator(Modifier.size(18.dp), color = W.accent, strokeWidth = 2.dp); Spacer(Modifier.width(12.dp)) }
@@ -366,7 +366,7 @@ private fun Tag(text: String, on: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val press = rememberGlassPress(source)
     Text(text, Modifier.scale(1f + 0.04f * press.amount).clip(CircleShape)
-        .liquidGlass(CircleShape, GlassStyle.Control, if (on) W.accent else W.glassTint, if (on) 0.9f else 0.5f, press)
+        .liquidGlass(CircleShape, GlassStyle.Control, if (on) W.accent else W.glassTint, if (on) 0.78f else 0.14f, press)
         .clickable(source, null, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
         color = if (on) W.onAccent else W.text, style = MaterialTheme.typography.labelMedium)
 }

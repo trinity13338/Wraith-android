@@ -365,7 +365,15 @@ object XrayAssets {
     }
 
     /** GeoIPList / GeoSiteList: non-empty repeated length-delimited protobuf messages. */
+    /** Checked once per process: walking through every entry before each connection takes long on a phone. */
+    private val checked = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
     fun valid(file: File): Boolean {
+        val stamp = file.length() to file.lastModified()
+        if (file.isFile && checked[file.path] == stamp) return true
+        return parses(file).also { if (it) checked[file.path] = stamp }
+    }
+
+    private fun parses(file: File): Boolean {
         if (!file.isFile || file.length() < 1024 || file.length() > MAX_BYTES) return false
         return try {
             RandomAccessFile(file, "r").use { input ->

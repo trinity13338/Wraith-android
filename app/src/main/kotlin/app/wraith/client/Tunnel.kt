@@ -4,12 +4,17 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.net.IpPrefix
 import android.net.TrafficStats
 import android.net.VpnService
+import android.os.Binder
 import android.os.Build
+import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
@@ -50,6 +55,8 @@ object Tunnel {
     @Volatile var runningRouting = ""
 
     fun set(value: TunnelStatus) { _status.value = value }
+    /** The app shows "connecting" at once; the tunnel process confirms or corrects it when it is up. */
+    fun expectConnection() { lastSignal = SystemClock.elapsedRealtime(); _status.value = TunnelStatus(CONNECTING, profileName = _status.value.profileName) }
     fun clearError() { _status.value = _status.value.copy(error = "") }
 
     fun routingOf(state: JSONObject, profile: JSONObject): String = RoutingConfig.profileFor(state, profile)?.toString().orEmpty()
@@ -80,11 +87,12 @@ object CoreRouter {
 
     fun start(context: Context) {
         val c = context.applicationContext
-        Tunnel.clearError()
+        Tunnel.expectConnection()
         commands.execute {
             active(c, true); rememberRouting(c); Store.flush()
             AppLog.add(L.t("Запуск подключения · Wraith ", "Starting connection · Wraith ") + WraithApp.VERSION)
-            try { c.startForegroundService(Intent(c, XrayVpnService::class.java)) } catch (e: Exception) { AppLog.add("Xray: " + e.safe()) }
+            try { c.startForegroundService(Intent(c, XrayVpnService::class.java)) }
+            catch (e: Exception) { AppLog.add("Xray: " + e.safe()); Tunnel.set(TunnelStatus(error = e.safe())); stopped(c) }
         }
     }
 
@@ -100,6 +108,7 @@ object CoreRouter {
 
     fun restart(context: Context) {
         val c = context.applicationContext
+        Tunnel.expectConnection()
         commands.execute {
             if (!active(c)) { active(c, true); rememberRouting(c); Store.flush(); c.startForegroundService(Intent(c, XrayVpnService::class.java)); return@execute }
             rememberRouting(c); Store.flush()
@@ -121,7 +130,7 @@ object CoreRouter {
     }
 
     fun publish(c: Context, s: TunnelStatus) {
-        c.sendBroadcast(Intent(Tunnel.ACTION_STATE).setPackage(c.packageName)
+        c.sendBroadcast(Intent(Tunnel.ACTION_STATE).setPackage(c.packageName).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             .putExtra("state", s.state).putExtra("error", s.error).putExtra("name", s.profileName).putExtra("since", s.since)
             .putExtra("rx", s.rx).putExtra("tx", s.tx).putExtra("rxRate", s.rxRate).putExtra("txRate", s.txRate))
     }
@@ -167,13 +176,13 @@ class XrayVpnService : VpnService() {
             // Started with startForegroundService when the app was in the background: Android
             // requires the foreground promise to be kept even for a stop.
             try { startForeground(NOTIFICATION, notification(L.t("Отключение…", "Disconnecting…"))) } catch (_: Exception) {}
-            worker.execute { stopCore(); if (command == commandId) { CoreRouter.stopped(this); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(startId) } }
+            worker.execute { stopCore(announce = false); if (command == commandId) { setState(TunnelStatus(Tunnel.OFF, profileName = current.profileName)); CoreRouter.stopped(this); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(startId) } }
             return START_NOT_STICKY
         }
         val restart = action == "restart"
         wanted = true
         startForeground(NOTIFICATION, notification(if (restart) L.t("Переключение сервера…", "Switching server…") else L.t("Подключение…", "Connecting…")))
-        worker.execute { if (command != commandId) return@execute; if (restart || xray != null || tun != null) stopCore(); if (wanted) connect(command, startId) }
+        worker.execute { if (command != commandId) return@execute; if (restart || xray != null || tun != null) stopCore(announce = false); if (wanted) connect(command, startId) }
         return START_STICKY
     }
 
@@ -263,7 +272,8 @@ class XrayVpnService : VpnService() {
         return b.establish()
     }
 
-    private fun stopCore() {
+    /** With [announce] off the caller reports the next state itself, so the app does not flash "off" between two servers. */
+    private fun stopCore(announce: Boolean = true) {
         val core = xray
         try { core?.invoke(jsonOf("apiVersion" to 3, "method" to "stopXray", "payload" to JSONObject()).toString()) } catch (_: Throwable) {}
         core?.resetDNS(); xray = null
@@ -272,7 +282,7 @@ class XrayVpnService : VpnService() {
         try { tun?.close() } catch (_: IOException) {}
         tun = null
         flushTraffic()
-        if (current.state != Tunnel.OFF) setState(TunnelStatus(Tunnel.OFF, profileName = current.profileName))
+        if (announce && current.state != Tunnel.OFF) setState(TunnelStatus(Tunnel.OFF, profileName = current.profileName))
     }
 
     private fun setState(s: TunnelStatus) { current = s; CoreRouter.publish(this, s) }
@@ -302,6 +312,27 @@ class XrayVpnService : VpnService() {
     override fun onDestroy() { wanted = false; ticker.shutdownNow(); worker.execute { stopCore() }; worker.shutdown(); super.onDestroy() }
 
     companion object { private const val NOTIFICATION = 7 }
+}
+
+/**
+ * Keeps the :xray process ready while the app is on screen. Starting that process, loading the Go
+ * runtime and checking the geo files is most of the time a first connection takes.
+ */
+class XrayWarmService : Service() {
+    override fun onBind(intent: Intent?): IBinder {
+        Thread({
+            try { Store.warm(); IsolatedXray.warm(this); XrayAssets.ensure(this) }
+            catch (e: Throwable) { Log.w("WraithXray", "Warm-up failed; connecting will do the work", e) }
+        }, "wraith-warm").start()
+        return Binder()
+    }
+
+    /** Bound by the main activity between onStart and onStop. */
+    object Link : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {}
+        override fun onServiceDisconnected(name: ComponentName?) {}
+        fun open(c: Context): Boolean = try { c.bindService(Intent(c, XrayWarmService::class.java), this, Context.BIND_AUTO_CREATE) } catch (_: Exception) { false }
+    }
 }
 
 /**
@@ -386,6 +417,8 @@ class IsolatedXray(context: Context) {
             Log.w(TAG, "Unable to protect Xray socket while a VPN is active")
             return false
         }
+
+        fun warm(context: Context) { bindings(context.applicationContext) }
 
         @Synchronized private fun bindings(context: Context): Shared {
             shared?.let { return it }

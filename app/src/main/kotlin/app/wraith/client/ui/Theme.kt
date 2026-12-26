@@ -48,9 +48,9 @@ fun palette(accent: Color, amoled: Boolean): WraithColors {
         // Raised surfaces stay lighter than the base even on pure black.
         surface = if (amoled) Color(0xFF131218) else Color(0xFF191720), surfaceHigh = if (amoled) Color(0xFF211F28) else Color(0xFF282531),
         // Lighter than the base, so that glass reads as a raised body and not as a hole.
-        glassTint = Color(0xFF353241),
+        glassTint = Color(0xFF6A6680),
         stroke = Color(0x1FFFFFFF),
-        text = Color(0xFFF5F2FA), muted = Color(0xFFAAA5B8), faint = Color(0xFF8D889B),
+        text = Color(0xFFF5F2FA), muted = Color(0xFFC0BBCD), faint = Color(0xFFA6A1B4),
         accent = a, onAccent = on, accentSoft = a.copy(alpha = 0.18f),
         good = Color(0xFF7BE0A6), warn = Color(0xFFFFCF7A), bad = Color(0xFFFF8F8F),
     )

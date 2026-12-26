@@ -194,7 +194,7 @@ fun IconBtn(icon: ImageVector, description: String, active: Boolean = false, siz
     val src = remember { MutableInteractionSource() }
     val press = rememberGlassPress(src)
     Box(Modifier.size(size).scale(1f + 0.045f * press.amount).clip(CircleShape)
-        .liquidGlass(CircleShape, GlassStyle.Control, if (active) W.accent else W.glassTint, if (active) 0.86f else GlassStyle.Control.tintAlpha, press)
+        .liquidGlass(CircleShape, GlassStyle.Control, if (active) W.accent else W.glassTint, if (active) 0.74f else GlassStyle.Control.tintAlpha, press)
         .clickable(src, null, onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, description, Modifier.size(size * 0.48f), tint = if (active) W.onAccent else W.text)
     }
@@ -207,7 +207,7 @@ fun Pill(text: String, icon: ImageVector? = null, filled: Boolean = false, modif
     val press = rememberGlassPress(src)
     androidx.compose.foundation.layout.Row(
         modifier.scale(1f + 0.035f * press.amount).heightIn(min = 52.dp).clip(CircleShape)
-            .liquidGlass(CircleShape, GlassStyle.Control, if (filled) W.accent else W.glassTint, if (!filled) 0.5f else if (enabled) 0.9f else 0.4f, press)
+            .liquidGlass(CircleShape, GlassStyle.Control, if (filled) W.accent else W.glassTint, if (!filled) GlassStyle.Control.tintAlpha else if (enabled) 0.78f else 0.3f, press)
             .clickable(src, null, enabled = enabled, onClick = onClick).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
@@ -294,9 +294,9 @@ fun ConnectButton(state: Int, enabled: Boolean, rxRate: Long, txRate: Long, modi
     val src = remember { MutableInteractionSource() }
     val press = rememberGlassPress(src)
     val on = state == Tunnel.CONNECTED; val busy = state == Tunnel.CONNECTING || state == Tunnel.STOPPING
-    val fill by animateColorAsState(when { on -> W.accent; busy -> W.accent; else -> W.glassTint }, tween(450), label = "fill")
-    val fillAlpha by animateFloatAsState(when { on -> 0.84f; busy -> 0.62f; else -> 0.40f }, tween(450), label = "fillAlpha")
-    val ink by animateColorAsState(if (on || busy) W.onAccent else W.accent, tween(450), label = "ink")
+    val fill by animateColorAsState(when { on -> W.accent; busy -> W.accent; else -> W.glassTint }, tween(200), label = "fill")
+    val fillAlpha by animateFloatAsState(when { on -> 0.74f; busy -> 0.56f; else -> GlassStyle.Regular.tintAlpha }, tween(200), label = "fillAlpha")
+    val ink by animateColorAsState(if (on || busy) W.onAccent else W.accent, tween(200), label = "ink")
     fun level(rate: Long) = (kotlin.math.log10(1f + rate / 1024f) / 4f).coerceIn(0f, 1f) // 0 quiet … 1 at ~10 MB/s
     // Phase speeds in radians per second and heights in dp: resting, running while connecting, by traffic when on.
     val traffic = level(rxRate + txRate)
@@ -421,7 +421,7 @@ fun FloatingNav(items: List<NavItem>, selected: Int, settingsSelected: Boolean, 
         LiquidNavBar(items, selected, settingsSelected, onSelect, Modifier.weight(1f).height(NavBarHeight))
         Spacer(Modifier.width(12.dp))
         Box(Modifier.size(NavBarHeight).scale(1f + 0.04f * settingsPress.amount).shadow(NavShadow, CircleShape, clip = false).clip(CircleShape)
-            .liquidGlass(CircleShape, press = settingsPress)
+            .liquidGlass(CircleShape, GlassStyle.Bar, press = settingsPress)
             .clickable(settingsSource, null, onClickLabel = L.t("Настройки", "Settings"), role = Role.Button, onClick = onSettings),
             contentAlignment = Alignment.Center) {
             val rest by animateFloatAsState(if (settingsSelected) 1f else 0f, tween(160), label = "settingsRest")
@@ -694,7 +694,7 @@ private fun LiquidNavBar(
             },
     ) {
         Box(Modifier.matchParentSize().liquidGlassSource(barPicture)) {
-            Box(Modifier.matchParentSize().shadow(NavShadow, CircleShape, clip = false).clip(CircleShape).liquidGlass(CircleShape))
+            Box(Modifier.matchParentSize().shadow(NavShadow, CircleShape, clip = false).clip(CircleShape).liquidGlass(CircleShape, GlassStyle.Bar))
             if (pillWidth > 0f && pillHeight > 0f && prepared) {
                 val pill = with(density) { DpSize(pillWidth.toDp(), pillHeight.toDp()) }
                 if (echoAlpha.value > 0.001f) Box(

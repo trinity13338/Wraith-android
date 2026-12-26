@@ -11,6 +11,12 @@ Android VPN client for VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / WireGu
 <img src="docs/screens/stats.png" width="200">
 </p>
 
+## Wraith 0.15.3 — чистое стекло, призма и быстрое подключение / clear glass, a prism and a faster start
+
+- **Clear glass.** Server rows, cards, buttons and the bottom bar are no longer frosted. The picture behind them is sharp and bends at the rim by Snell's law. Only dialogs, sheets and messages keep a light frost.
+- **A prism at the rim.** Matrix glyphs, rain, snow and stars split into colours when they cross the edge of a glass surface. A gradient or a photo is bent without a rainbow.
+- **The connect button answers at once.** Wraith used to show nothing until the Xray process had started. That process is now kept ready while the app is open, so connecting itself is faster too.
+
 ## Wraith 0.15.2 — стекло везде / glass everywhere
 
 - **Every surface is Liquid Glass again.** Server rows, cards, settings, search, buttons, dialogs and sheets are transparent and refract what is behind them.

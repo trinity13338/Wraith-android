@@ -2,6 +2,7 @@ package app.wraith.client.ui
 
 import android.text.format.DateFormat
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,7 +40,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -226,7 +226,7 @@ private fun Announcement(m: AppModel, sub: JSONObject) {
     if (message.isEmpty() || message == "0") return
     val announcementShape = RoundedCornerShape(18.dp)
     Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(announcementShape)
-        .liquidGlass(announcementShape, GlassStyle.Card, color.copy(alpha = 0.3f).compositeOver(W.surface), 0.62f).padding(14.dp),
+        .liquidGlass(announcementShape, GlassStyle.Card, color, 0.22f).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Ic.Bell, null, Modifier.size(18.dp), tint = color)
         Spacer(Modifier.width(10.dp))
@@ -240,12 +240,13 @@ private fun Announcement(m: AppModel, sub: JSONObject) {
 private fun ServerRow(m: AppModel, p: JSONObject, selected: Boolean) {
     val id = p.optString("id")
     val name = p.optString("name")
-    val bg by animateColorAsState(if (selected) W.accent.copy(alpha = 0.45f).compositeOver(W.surface) else W.glassTint, label = "bg")
+    val bg by animateColorAsState(if (selected) W.accent else W.glassTint, label = "bg")
+    val bgAlpha by animateFloatAsState(if (selected) 0.30f else GlassStyle.Card.tintAlpha, label = "bgAlpha")
     val shape = RoundedCornerShape(22.dp)
     val source = remember { MutableInteractionSource() }
     val press = rememberGlassPress(source)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).scale(1f + 0.02f * press.amount).clip(shape)
-        .liquidGlass(shape, GlassStyle.Card, bg, press = press)
+        .liquidGlass(shape, GlassStyle.Card, bg, bgAlpha, press)
         .combinedClickable(interactionSource = source, indication = null, onClick = { m.select(p) }, onLongClick = { serverSheet(m, p) })
         .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {

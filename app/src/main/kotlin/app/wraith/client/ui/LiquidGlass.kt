@@ -94,6 +94,12 @@ fun rememberFrozenBackdrop(): LiquidGlassBackdrop? {
     return frozen
 }
 
+/**
+ * True while things move behind the glass: Matrix glyphs, rain, snow, stars. Only they are split
+ * into colours at the rim; a gradient or a photo is bent without a rainbow.
+ */
+val LocalGlassPrism = staticCompositionLocalOf { false }
+
 /** Use inside a dialog/sheet window that draws no glass. */
 @Composable
 fun WithoutLiquidGlassBackdrop(content: @Composable () -> Unit) {
@@ -176,42 +182,45 @@ fun rememberGlassPress(source: InteractionSource): GlassPress {
 }
 
 /**
- * Optics of one kind of glass. Apple publishes no numbers; these are tuned by eye.
+ * Optics of one kind of glass, a clear slab with a curved rim. Apple publishes no numbers; the
+ * curve is physical (see [LENS_AGSL]) and its strength is tuned by eye.
  *
  * @param bezel width of the curved rim band. Only this band bends the picture.
- * @param shift how far inward the picture is taken from at the very edge. Above half of the bezel the
- * picture would fold back on itself and show mirrored pieces, so it is capped there. Sharp glass
- * needs less, or letters at the rim smear.
- * @param maxLuma how bright a white backdrop may stay, so that light labels keep their contrast.
+ * @param bend largest displacement of the picture, as a share of the bezel.
+ * @param prism over a moving background ([LocalGlassPrism]), how far the colours of the spectrum are spread apart in the rim, as a share of the
+ * displacement. Real glass spreads them by about 1 %, which nobody would see on a phone.
+ * @param light share of the backdrop's light that passes, so that light labels stay readable.
  * @param zoom magnification of the flat middle.
  */
 @Immutable
 data class GlassStyle(
     val blur: Dp,
     val bezel: Dp,
-    val shift: Dp,
-    val dispersion: Float,
-    val saturation: Float,
-    val maxLuma: Float,
+    val bend: Float,
+    val prism: Float,
+    val light: Float,
     val tintAlpha: Float,
     val rim: Float = 1f,
     val zoom: Float = 1f,
 ) {
     companion object {
         /** Bars and large controls. */
-        val Regular = GlassStyle(blur = 5.dp, bezel = 26.dp, shift = 13.dp, dispersion = 0.04f, saturation = 1.4f, maxLuma = 0.50f, tintAlpha = 0.46f)
+        val Regular = GlassStyle(blur = 0.dp, bezel = 26.dp, bend = 0.44f, prism = 0.42f, light = 0.60f, tintAlpha = 0.12f)
 
-        /** Cards, rows and fields: a little more tint, because they carry the text. */
-        val Card = GlassStyle(blur = 6.dp, bezel = 22.dp, shift = 11.dp, dispersion = 0.04f, saturation = 1.4f, maxLuma = 0.46f, tintAlpha = 0.50f, rim = 0.8f)
+        /** The navigation: other text scrolls under its labels, so it lets less light through. */
+        val Bar = GlassStyle(blur = 0.dp, bezel = 26.dp, bend = 0.44f, prism = 0.42f, light = 0.40f, tintAlpha = 0.12f)
 
-        /** Dialogs and sheets above a dimmed page. */
-        val Sheet = GlassStyle(blur = 16.dp, bezel = 26.dp, shift = 13.dp, dispersion = 0.04f, saturation = 1.4f, maxLuma = 0.42f, tintAlpha = 0.66f, rim = 0.9f)
+        /** Cards, rows and fields. */
+        val Card = GlassStyle(blur = 0.dp, bezel = 24.dp, bend = 0.44f, prism = 0.42f, light = 0.62f, tintAlpha = 0.10f)
 
         /** Round buttons and chips: the same material with a rim that fits the smaller shape. */
-        val Control = GlassStyle(blur = 4.dp, bezel = 16.dp, shift = 8.dp, dispersion = 0.04f, saturation = 1.4f, maxLuma = 0.50f, tintAlpha = 0.42f)
+        val Control = GlassStyle(blur = 0.dp, bezel = 17.dp, bend = 0.42f, prism = 0.42f, light = 0.62f, tintAlpha = 0.10f)
 
-        /** The moving navigation lens: almost no blur, so what is under it visibly bends. */
-        val Clear = GlassStyle(blur = 0.dp, bezel = 24.dp, shift = 7.dp, dispersion = 0.03f, saturation = 1.1f, maxLuma = 0.92f, tintAlpha = 0.04f, rim = 1.15f, zoom = 1.04f)
+        /** Dialogs, sheets and messages lie on top of other text, so they keep a light frost. */
+        val Sheet = GlassStyle(blur = 5.dp, bezel = 28.dp, bend = 0.44f, prism = 0.42f, light = 0.50f, tintAlpha = 0.34f)
+
+        /** The moving navigation lens. */
+        val Clear = GlassStyle(blur = 0.dp, bezel = 24.dp, bend = 0.32f, prism = 0.36f, light = 0.96f, tintAlpha = 0.03f, rim = 1.15f, zoom = 1.04f)
     }
 }
 
@@ -235,6 +244,8 @@ fun Modifier.liquidGlass(
     if (backdrops.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
         return glassOverlay(shape, tint, press)
     }
+    // The navigation lens always passes over icons and labels.
+    val prism = if (LocalGlassPrism.current || style === GlassStyle.Clear) style.prism else 0f
     val layer = rememberGraphicsLayer()
     val effects = remember { GlassEffects() }
     var position by remember { mutableStateOf<Offset?>(null) }
@@ -248,7 +259,8 @@ fun Modifier.liquidGlass(
                 drawContent()
                 return@drawWithContent
             }
-            val blur = style.blur.toPx()
+            // Without the lens there is no bend to tell the glass from its backdrop: frost it instead.
+            val blur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) style.blur.toPx() else maxOf(style.blur, 8.dp).toPx()
             val pad = ceil(blur * 2f).toInt() + 2
             layer.record(size = IntSize(size.width.roundToInt() + pad * 2, size.height.roundToInt() + pad * 2)) {
                 for (backdrop in backdrops) {
@@ -271,8 +283,9 @@ fun Modifier.liquidGlass(
                     blur = blur,
                     radii = cornerRadii(shape, size, layoutDirection, this),
                     bezel = bezel,
-                    shift = style.shift.toPx().coerceAtMost(bezel * 0.5f),
+                    shift = style.bend * bezel,
                     style = style,
+                    prism = prism,
                     tint = tint.copy(alpha = alpha),
                     press = press.clear,
                     touch = touch,
@@ -283,7 +296,7 @@ fun Modifier.liquidGlass(
             drawLayer(layer)
             if (!lens) {
                 // Blur only (API 31-32): the shader's tint and rim, drawn with plain brushes.
-                drawRect(tint.copy(alpha = (alpha + 0.2f).coerceAtMost(1f)))
+                drawRect(tint.copy(alpha = (alpha + 0.4f).coerceAtMost(1f)))
                 if (press.clear > 0f) drawRect(Color.White.copy(alpha = 0.10f * press.clear))
             }
             drawContent()
@@ -336,6 +349,7 @@ private data class GlassUniforms(
     val bezel: Float,
     val shift: Float,
     val style: GlassStyle,
+    val prism: Float,
     val tint: Color,
     val press: Float,
     val touch: Offset,
@@ -383,9 +397,8 @@ private class GlassEffects {
         s.setFloatUniform("radii", u.radii.toFloatArray())
         s.setFloatUniform("bezel", u.bezel)
         s.setFloatUniform("shift", u.shift)
-        s.setFloatUniform("dispersion", u.style.dispersion)
-        s.setFloatUniform("saturation", u.style.saturation)
-        s.setFloatUniform("maxLuma", u.style.maxLuma)
+        s.setFloatUniform("prism", u.prism)
+        s.setFloatUniform("light", u.style.light)
         s.setFloatUniform("zoom", u.style.zoom)
         s.setFloatUniform("rim", u.style.rim)
         s.setFloatUniform("tint", u.tint.red, u.tint.green, u.tint.blue, u.tint.alpha)
@@ -397,9 +410,15 @@ private class GlassEffects {
 }
 
 /*
- * Inside the bezel the picture is taken from further inward, along the normal of the real outline.
- * The offset grows with the square of the depth into the band. With the shift capped at half of the
- * bezel the picture is stretched towards the outline but never runs backwards.
+ * A clear slab with a convex squircle rim lies on the picture. A ray that comes straight down is
+ * bent by the rim according to Snell's law and meets the picture further inward; Fresnel's
+ * equations take light away where the surface turns steep, so the shift fades to nothing at the
+ * very outline and the glass joins its surroundings without a seam. The derivation is PHYSICS.md of
+ * sohumsuthar/liquid-glass (MIT).
+ *
+ * Each colour has its own refractive index, so the rim works as a prism. The picture is read once
+ * for each of seven colours of the spectrum, with the weights of Kyant0/AndroidLiquidGlass
+ * (Apache-2.0). The spread is largest in the corners.
  *
  * In a corner all normals point at one centre. The normal therefore uses a radius of at least the
  * bezel, which keeps it continuous in tight or square corners, and the shift stays below half of
@@ -412,9 +431,8 @@ uniform float pad;
 uniform float4 radii;
 uniform float bezel;
 uniform float shift;
-uniform float dispersion;
-uniform float saturation;
-uniform float maxLuma;
+uniform float prism;
+uniform float light;
 uniform float zoom;
 uniform float rim;
 uniform float4 tint;
@@ -425,6 +443,22 @@ uniform float line;
 float cornerRadius(float2 p) {
     if (p.x < 0.0) return p.y < 0.0 ? radii.x : radii.w;
     return p.y < 0.0 ? radii.y : radii.z;
+}
+
+// Sideways shift of a ray through the rim at x (0 outline, 1 end of the bezel), 1 at its largest.
+float snell(float x) {
+    const float n = 1.5168;
+    float q = 1.0 - x;
+    float inner = max(1.0 - q * q * q * q, 0.0001);
+    float height = pow(inner, 0.25);
+    float tilt = atan(q * q * q / pow(inner, 0.75));
+    float inside = asin(sin(tilt) / n);
+    float ci = cos(tilt);
+    float ct = cos(inside);
+    float rs = (ci - n * ct) / (ci + n * ct);
+    float rp = (n * ci - ct) / (n * ci + ct);
+    float passed = 1.0 - 0.5 * (rs * rs + rp * rp);
+    return (1.0 + height) * tan(tilt - inside) * passed / 0.863;
 }
 
 half4 main(float2 coord) {
@@ -447,33 +481,46 @@ half4 main(float2 coord) {
                                          : (q.x > q.y ? float2(side.x, 0.0) : float2(0.0, side.y));
 
     float inside = max(-sd, 0.0);
-    float t = clamp(1.0 - inside / max(bezel, 1.0), 0.0, 1.0);
-    float bend = min(shift, soft * 0.5) * t * t;
+    float x = clamp(inside / max(bezel, 1.0), 0.0, 1.0);
+    float turn = 2.0 * abs(normal.x * normal.y); // 0 on a straight side, 1 in the middle of a corner
+    float bend = min(shift, soft * 0.5) * snell(x);
     float2 base = float2(pad) + halfSize + p / zoom;
 
     float3 c;
-    if (bend < 0.25) {
-        c = float3(content.eval(base).rgb);
+    if (bend < 0.2 || prism < 0.001) {
+        c = float3(content.eval(base - normal * bend).rgb);
     } else {
-        c.r = content.eval(base - normal * bend * (1.0 - dispersion)).r;
-        c.g = content.eval(base - normal * bend).g;
-        c.b = content.eval(base - normal * bend * (1.0 + dispersion)).b;
+        float2 at = base - normal * bend;
+        float2 apart = normal * bend * prism * (0.45 + 0.55 * turn);
+        float3 red = float3(content.eval(at + apart).rgb);
+        float3 orange = float3(content.eval(at + apart * 0.667).rgb);
+        float3 yellow = float3(content.eval(at + apart * 0.333).rgb);
+        float3 green = float3(content.eval(at).rgb);
+        float3 cyan = float3(content.eval(at - apart * 0.333).rgb);
+        float3 blue = float3(content.eval(at - apart * 0.667).rgb);
+        float3 violet = float3(content.eval(at - apart).rgb);
+        c.r = (red.r + orange.r + yellow.r) / 3.5 + violet.r / 7.0;
+        c.g = orange.g / 7.0 + (yellow.g + green.g + cyan.g) / 3.5;
+        c.b = (cyan.b + blue.b + violet.b) / 3.0;
     }
 
-    // Keep the hue of the backdrop, but hold bright ones down so that light labels stay readable.
+    // Clear glass: the picture passes a little darker, richer in colour, over a faint body.
     float luma = dot(c, float3(0.2126, 0.7152, 0.0722));
-    c = max(mix(float3(luma), c, saturation), float3(0.0));
-    c *= mix(1.0, maxLuma, clamp(luma, 0.0, 1.0));
+    // Things that move on a dark ground stay brighter, most of all where the rim gathers their light.
+    float moving = step(0.001, prism) * step(light, 0.9);
+    float pass = mix(light, mix(0.5 + 0.5 * light, 1.7, (1.0 - x) * (1.0 - x)), moving);
+    c = max(mix(float3(luma), c, 1.2), float3(0.0)) * pass;
     c = mix(c, tint.rgb, tint.a);
 
-    // Light from the upper left: a thin line on the outline, a fainter answer opposite to it,
-    // and a soft glow inside the bezel.
+    // Light from the upper left: a line on the outline, a fainter answer opposite to it, and a soft
+    // glow in the bezel.
     float facing = dot(normal, normalize(float2(-0.55, -0.83)));
-    float lit = 0.05 + 0.50 * pow(max(facing, 0.0), 2.0) + 0.24 * pow(max(-facing, 0.0), 2.6);
+    float lit = 0.07 + 0.58 * pow(max(facing, 0.0), 2.0) + 0.30 * pow(max(-facing, 0.0), 2.6);
     float edge = 1.0 - smoothstep(line * 0.4, line * 1.4, inside);
     float strength = rim * (1.0 + 0.45 * press);
+    float t = 1.0 - x;
     c += float3(lit * edge * strength);
-    c += float3(0.09 * t * t * t * (0.35 + max(facing, 0.0)) * strength);
+    c += float3(0.07 * t * t * t * (0.35 + max(facing, 0.0)) * strength);
 
     float reach = clamp(min(size.x, size.y) * 1.1, line * 48.0, line * 150.0);
     float glow = 1.0 - smoothstep(0.0, reach, distance(local, touch));
